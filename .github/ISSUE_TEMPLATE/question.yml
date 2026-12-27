@@ -1,0 +1,15 @@
+name: Question
+description: Ask for help using or configuring Bloom.
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets and personal information from examples and logs before submitting.
+  - type: textarea
+    attributes:
+      label: What would you like to know?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What have you tried?
+      description: Include relevant commands or configuration snippets.

@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a new feature or improvement.
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets and personal information from examples and logs before submitting.
+  - type: textarea
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposed behavior
+      description: Describe how you would use the feature.
+    validations:
+      required: true
