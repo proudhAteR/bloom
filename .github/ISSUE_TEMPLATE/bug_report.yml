@@ -1,0 +1,27 @@
+name: Bug report
+description: Report unexpected behavior or regressions.
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets and personal information from examples and logs before submitting.
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Include the Bloom command and the smallest configuration that reproduces the problem.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Actual behavior
+      description: Include any error message and describe which files changed.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Environment
+      description: Include your operating system and Bloom version or commit.

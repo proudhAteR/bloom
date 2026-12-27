@@ -1,0 +1,22 @@
+name: New file format
+description: Request support for an additional configuration file format.
+body:
+  - type: markdown
+    attributes:
+      value: Remove secrets and personal information from examples and logs before submitting.
+  - type: textarea
+    attributes:
+      label: Application and file format
+      description: Include a link to the format specification if available.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Example configuration
+      description: Show a minimal before and after example of the edit Bloom should make.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Formatting requirements
+      description: Mention any comments, repeated keys or ordering that Bloom should preserve.
