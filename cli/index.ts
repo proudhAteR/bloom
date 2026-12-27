@@ -35,8 +35,9 @@ export const cli = yargs(argv)
         "Apply your settings to all linked apps",
         opt.apply,
         (cmd) => run(async () => {
+            const overrides = opt.override(cmd);
             const bloom = await Bloom.create();
-            await bloom.apply(opt.override(cmd));
+            await bloom.apply(overrides);
         }),
     )
     .example("bloom edit -e nano", "Edit your config with Nano")

@@ -81,8 +81,14 @@ export function peekPaths(options: PeekOptions): string[] {
         .filter((path): path is string => typeof path === "string");
 }
 
-/** Only declared overrides reach Bloom.apply, which skips undefined values. */
+/** Yargs groups repeated flags into arrays, but each apply override is a scalar. */
 export function override(options: InferredOptionTypes<typeof apply>) {
     const names = Object.keys(apply) as (keyof typeof apply)[];
-    return Object.fromEntries(names.map(name => [apply[name].configPath, options[name]]));
+    return Object.fromEntries(names.map(name => {
+        const value = options[name];
+        if (Array.isArray(value)) {
+            throw new Error(`Pass --${name} (-${apply[name].alias}) only once.`);
+        }
+        return [apply[name].configPath, value];
+    }));
 }

@@ -284,6 +284,36 @@ describe("Bloom CLI", () => {
         expect(result.stderr).toContain("presets.${active}");
     });
 
+    test.each<[string, string[]]>([
+        ["size", ["-s", "12", "-s", "14"]],
+        ["font", ["-f", "One", "-f", "Two"]],
+        ["theme", ["--theme", "day", "-t", "night"]],
+        ["variant", ["--variant=italic", "--variant=italic"]],
+    ])("rejects repeated --%s before creating a config", async (name, args) => {
+        const result = await runCli(["apply", ...args]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(`--${name}`);
+        expect(await Bun.file(configPath).exists()).toBe(false);
+    });
+
+    test("a duplicate override leaves saved settings, petals and backups untouched", async () => {
+        const path = join(cwd, "editor.json");
+        const original = '{"font_size":10}\n';
+        const source = JSON.stringify({
+            font: { face: "Original", size: 13 },
+            petals: [{ name: "editor", path, mappings: [{ from: "font.size", to: "font_size" }] }],
+        });
+        await Bun.write(path, original);
+        await Bun.write(configPath, source);
+
+        const result = await runCli(["apply", "-f", "New", "--size=12", "-s", "14"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("--size");
+        expect(await Bun.file(configPath).text()).toBe(source);
+        expect(await Bun.file(path).text()).toBe(original);
+        expect(await Bun.file(join(root, tempName, "editor", "previous.json")).exists()).toBe(false);
+    });
+
     test("one selector switches TOML and Ghostty palettes and peek previews the same path", async () => {
         const starship = join(cwd, "starship.toml");
         const ghostty = join(cwd, "ghostty.conf");
