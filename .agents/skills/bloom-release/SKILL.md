@@ -8,14 +8,23 @@ description: Recommend the next Bloom version, prepare a version bump or resume 
 **Never approve or merge the release PR. Only a human repository owner or administrator may personally merge it.** This applies even with admin credentials, passing checks or prior approval. Never enable auto-merge, enqueue a merge, delegate merging, bypass protections, update main directly, push tags or publish a release. Stop at the human handoff.
 
 1. Verify origin is proudhAteR/bloom. Fetch main, dev and tags. Inspect existing bump and release PRs to resume without duplicates. For advice or a preview, stay read-only.
-2. Apply the version policy below. Report the baseline, highest-impact change with evidence, proposed version and reason. For a recommendation only, stop here.
+2. Apply the version policy below and follow the version approval step before preparing or resuming a release.
 3. For an authorized bump, work from origin/dev on chore/release-v<VERSION> in a clean worktree. Change only the version and matching references. Run bun run tsc --noEmit, bun test and bun build --compile index.ts with a temporary output path. Clean up temporary output. Stop on failure.
-4. When authorized to publish the preparation, push only the topic branch and open a bump PR targeting dev. Return its link and wait for a human merge. On resume, verify the intended version landed on origin/dev and review any intervening changes. If they change the required bump, flag the mismatch before opening the release PR.
+4. When authorized to publish the preparation, push only the topic branch and open a bump PR targeting dev. Return its link and wait for a human merge. On resume, verify the intended version landed on origin/dev and review any intervening changes. If the scope changes the rationale or proposed version, repeat the version approval step before proceeding.
 5. When authorized, open or reuse the same-repository dev to main PR titled Release v<VERSION>. Include the reviewed dev SHA, changes, validation results and this notice in the body.
 
    **Human merge required. Only the repository owner or a repository administrator may manually merge this release. Agents must never merge it or enable automatic merging.**
 
 6. Return the PR link, checks and outstanding issues. Stop. If protections are missing or checks fail, flag them for the owner.
+
+## Version approval
+
+**Show the proposal in chat and stop for explicit approval.** Do this even when the initial request names a version or asks to prepare the release. Before approval, do not create a branch or worktree, edit files, commit, push or open a PR.
+
+- Show the current published version → proposed version. Summarize the user-visible changes that drove the decision, citing the relevant PRs or commits. Explain the bump and why the release channel stays or changes. If the maintainer requested an override, show how it differs from the policy.
+- For advice only or a recommendation of no release, end with the summary. Otherwise ask, “Should I proceed with `<version>`, or would you like a different version?” Wait for a reply.
+- If the maintainer requests a change, validate the new target, present the revised summary and wait again. Only proceed after the maintainer explicitly accepts the latest proposal. Silence and elapsed time never count as approval.
+- On resume, reuse approval only for the same version and rationale. If approval is missing or the release scope changes the decision, present a fresh proposal. Version approval never authorizes a release merge.
 
 ## Version policy
 
@@ -32,7 +41,7 @@ Classify the net change by its effect on users. Check the diff and merged PRs, i
 
 Reset lower numeric components to zero on a minor or major bump. Keep the current channel unless the maintainer explicitly requests a change. For an explicit promotion, keep the numeric core and start the requested channel at 1, or remove the suffix for stable. If a promotion also includes changes requiring a higher numeric core, ask for the exact target. Never infer readiness for 1.0.
 
-A maintainer's explicit version overrides the recommendation. Explain any difference. Accept an optional leading `v` in the request and omit it from `package.json`. Before editing, require valid SemVer, strictly higher precedence than main and an unused tag. Build metadata alone cannot increase precedence. Stop on conflicting pending bumps, ambiguous impact or an unfamiliar channel rather than guessing.
+Use a maintainer's explicit version as the proposed target, subject to the same approval step. Accept an optional leading `v` in the request and omit it from `package.json`. Before editing, require valid SemVer, strictly higher precedence than main and an unused tag. Build metadata alone cannot increase precedence. Stop on conflicting pending bumps, ambiguous impact or an unfamiliar channel rather than guessing.
 
 ### Examples
 
