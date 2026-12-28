@@ -110,6 +110,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
+      pull-requests: write
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.checks.outputs.tag }}
