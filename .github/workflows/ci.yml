@@ -11,12 +11,13 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate (ubuntu-latest)
+  checks:
+    name: Test and compile
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      assets: ${{ steps.assets.outputs.artifact-id }}
+      package: ${{ steps.plan.outputs.package }}
+      bun: ${{ steps.plan.outputs.bun }}
       tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
 
@@ -60,86 +61,57 @@ jobs:
       - name: Compile
         run: bun build --compile index.ts --outfile dist/bloom
 
-      - name: Build release archives on Ubuntu
-        id: package
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+      - name: Decide whether to build release archives
+        id: plan
         shell: bash
         run: |
-          # Exercise packaging on release PRs and changes to the packaging code.
-          if [[ "$GITHUB_BASE_REF" == dev ]] && git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml .github/scripts/build-binaries.sh; then
+          echo "bun=$(bun --version)" >> "$GITHUB_OUTPUT"
+          package=false
+          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_BASE_REF" == main ]]; then
+            package=true
+          elif [[ "$GITHUB_BASE_REF" == dev ]]; then
+            if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/ .github/scripts/; then
+              package=true
+            fi
+          fi
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    needs: checks
+    if: needs.checks.outputs.package == 'true'
+    uses: ./.github/workflows/build-binaries.yml
+    with:
+      bun: ${{ needs.checks.outputs.bun }}
+
+  # Both branch rulesets require this name. Never skip it on upstream failure.
+  validate:
+    name: Validate (ubuntu-latest)
+    needs: [checks, binaries]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require tests and any requested archives
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          PACKAGE: ${{ needs.checks.outputs.package }}
+          BUILD: ${{ needs.binaries.result }}
+          ASSETS: ${{ needs.binaries.outputs.assets }}
+        run: |
+          [[ "$CHECKS" == success ]] || exit 1
+          if [[ "$PACKAGE" == false && "$BUILD" == skipped ]]; then
             exit 0
           fi
-          bash .github/scripts/build-binaries.sh
-          echo "built=true" >> "$GITHUB_OUTPUT"
-
-      - name: Store verified release assets
-        id: assets
-        if: steps.package.outputs.built == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bloom-binaries-${{ github.run_attempt }}
-          path: dist/release/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+          [[ "$PACKAGE" == true && "$BUILD" == success && -n "$ASSETS" ]]
 
   release:
-    name: Publish GitHub release
-    needs: validate
+    needs: [checks, binaries, validate]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: write
-    concurrency: bloom-release
-    steps:
-      # No checkout or project code runs with the write token.
-      - name: Download the validated build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.validate.outputs.assets }}
-          merge-multiple: true
-          path: assets
-
-      - name: Tag the validated commit and publish release notes
-        id: publish
-        working-directory: assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.validate.outputs.tag }}
-          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          : "${TAG:?Missing validated tag}" "${PRERELEASE:?Missing prerelease status}"
-          archives=(bloom-{darwin,linux}-{arm64,x64}.tar.gz)
-          sha256sum "${archives[@]}" | diff -u checksums.txt -
-          api="repos/$GH_REPO"
-          main=$(gh api "$api/git/ref/heads/main" --jq .object.sha)
-          if [[ "$main" != "$GITHUB_SHA" ]]; then
-            echo "::error::This run no longer targets the tip of main."
-            exit 1
-          fi
-
-          ref="refs/tags/$TAG"
-          existing=$(gh api "$api/git/matching-refs/tags/$TAG" |
-            jq -r --arg ref "$ref" '.[] | select(.ref == $ref) | .object.sha')
-          if [[ -z "$existing" ]]; then
-            gh api --method POST "$api/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent
-          elif [[ "$existing" != "$GITHUB_SHA" ]]; then
-            echo "::error::$TAG already exists on another object. Inspect it before retrying."
-            exit 1
-          fi
-
-          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
-            if [[ "$draft" == true ]]; then
-              echo "::error::Inspect the existing draft for $TAG before retrying. No assets were replaced."
-              exit 1
-            fi
-            echo "Release already exists. Leaving it unchanged."
-            exit 0
-          fi
-          gh release create "$TAG" --verify-tag --target "$GITHUB_SHA" \
-            --title "Bloom $TAG" --generate-notes --prerelease="$PRERELEASE" \
-            "${archives[@]}" checksums.txt
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.checks.outputs.tag }}
+      prerelease: ${{ needs.checks.outputs.prerelease }}
+      assets: ${{ needs.binaries.outputs.assets }}

@@ -72,7 +72,9 @@ After the human merge, GitHub Actions validates the new `main` commit again. If 
 
 Ubuntu builds four archives for macOS and Linux on ARM64 and x64 using Bun 1.3.9. Each archive contains the executable `bloom` and `LICENSE`. The Linux builds require glibc. The macOS builds are ad-hoc signed with a checksum-pinned copy of rcodesign. They lack Apple Developer ID signing and notarization, so Gatekeeper may block downloaded binaries.
 
-Release PRs and PRs changing the workflow or build script exercise the packaging step without publishing. The Ubuntu runner checks the Linux x64 executable’s version. After the merge, a separate job verifies all four archives against `checksums.txt` before tagging and attaching them to the release. Only that job can write to the repository.
+The `ci.yml` workflow runs checks and calls `build-binaries.yml` for release PRs, pushes to `main` and PRs changing workflow or release script files. The required `Validate (ubuntu-latest)` check waits for tests and any requested artifact. Only pushes to `main` can call `.github/workflows/release.yml` to publish. The separate `.github/release.yml` configures release note categories.
+
+PRs never publish. The Ubuntu runner checks the Linux x64 executable’s version. After the merge, a separate job verifies all four archives against `checksums.txt` before tagging and attaching them to the release. Only that job can write to the repository.
 
 ### Recovering a failed release
 

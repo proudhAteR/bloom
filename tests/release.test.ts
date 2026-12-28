@@ -18,7 +18,7 @@ test("reject invalid versions, downgrades and metadata-only changes", () => {
 });
 
 // Run the actual workflow shell with a local stand-in for every GitHub call.
-const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/ci.yml").text()) as {
+const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/release.yml").text()) as {
     jobs: { release: { steps: { id?: string; run: string }[] } };
 };
 const publish = workflow.jobs.release.steps.find(step => step.id === "publish")!.run;
@@ -89,5 +89,56 @@ test("stop before tagging damaged assets and leave partial drafts for review", (
     for (const result of [simulateRelease("tested", "", "corrupt"), simulateRelease("tested", "tested", "draft")]) {
         expect(result.code).not.toBe(0);
         expect(result.output).not.toMatch(/POST|release create/);
+    }
+});
+
+const ci = Bun.YAML.parse(await Bun.file(".github/workflows/ci.yml").text()) as {
+    jobs: {
+        checks: { steps: { id?: string; run: string }[] };
+        validate: { steps: { run: string }[] };
+    };
+};
+
+test("build archives for main and packaging changes, skip routine development", () => {
+    const plan = ci.jobs.checks.steps.find(step => step.id === "plan")!.run;
+    for (const [ref, base, changed, expected] of [
+        ["refs/heads/dev", "", "0", "false"],
+        ["refs/pull/1/merge", "dev", "0", "false"],
+        ["refs/pull/1/merge", "dev", "1", "true"],
+        ["refs/pull/1/merge", "main", "0", "true"],
+        ["refs/heads/main", "", "0", "true"],
+    ] as const) {
+        const result = Bun.spawnSync(["bash", "-ec", `
+            git() { return "$CHANGED"; }
+            GITHUB_OUTPUT=$(mktemp)
+            trap 'rm -f "$GITHUB_OUTPUT"' EXIT
+            ${plan}
+            cat "$GITHUB_OUTPUT"
+        `], {
+            env: {
+                PATH: process.env.PATH, GITHUB_REF: ref, GITHUB_BASE_REF: base,
+                CHANGED: changed,
+            },
+        });
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString()).toContain("package=" + expected);
+    }
+});
+
+test("the required check fails closed when tests or requested binaries are missing", () => {
+    const gate = ci.jobs.validate.steps[0]!.run;
+    for (const [CHECKS, PACKAGE, BUILD, ASSETS, passes] of [
+        ["success", "false", "skipped", "", true],
+        ["success", "true", "success", "123", true],
+        ["failure", "false", "skipped", "", false],
+        ["success", "true", "failure", "", false],
+        ["success", "true", "skipped", "", false],
+        ["success", "true", "success", "", false],
+        ["success", "", "skipped", "", false],
+    ] as const) {
+        const result = Bun.spawnSync(["bash", "-ec", gate], {
+            env: { PATH: process.env.PATH, CHECKS, PACKAGE, BUILD, ASSETS },
+        });
+        expect(result.exitCode === 0).toBe(passes);
     }
 });

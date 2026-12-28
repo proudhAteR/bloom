@@ -1,0 +1,45 @@
+name: Build release binaries
+
+on:
+  workflow_call:
+    inputs:
+      bun:
+        type: string
+        required: true
+    outputs:
+      assets:
+        description: Artifact ID for the four archives and checksums
+        value: ${{ jobs.build.outputs.assets }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      assets: ${{ steps.assets.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.bun }}
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Compile, sign and package binaries
+        run: bash .github/scripts/build-binaries.sh
+
+      - name: Store verified release assets
+        id: assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloom-binaries-${{ github.run_attempt }}
+          path: dist/release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
