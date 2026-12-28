@@ -62,6 +62,16 @@ To prepare a release with Codex, ask `$bloom-release` to prepare a version bump.
 
 Before merging, verify the latest `dev` commit matches the reviewed release and all required checks passed. Use a merge commit to preserve the shared history of the two branches.
 
+### Automatic release publication
+
+Set `package.json` to a higher semantic version than the one on `main`. For example, `0.1.0-alpha.2` follows `0.1.0-alpha.1`. The release PR check rejects an existing tag or a version that only changes build metadata.
+
+After the human merge, GitHub Actions validates the new `main` commit again. If validation passes, it creates a lightweight `v<version>` tag at that commit and publishes a GitHub Release with generated notes. Versions with a prerelease suffix such as `-alpha.2` are marked as prereleases. Label contributions with `enhancement`, `bug` or `documentation` to group the notes.
+
+### Recovering a failed release
+
+Check the failed step in [Actions](https://github.com/proudhAteR/bloom/actions/workflows/ci.yml). If the commit is still the tip of `main`, rerun the failed job after resolving any temporary error. It can reuse a tag pointing directly to that commit and leaves an existing release unchanged. If the tag points elsewhere or `main` has advanced, stop and inspect the history. Prepare a new version through `dev` when needed. Never move an existing release tag.
+
 ## License
 
 Bloom is open source under the [MIT License](../LICENSE).
