@@ -7,11 +7,11 @@ Bloom keeps your preferences in one place. Each linked app is a **petal**: a con
 
 Keep everything in one `config.json` or split palettes and petals into `~/.config/bloom/palettes/*.json` and `~/.config/bloom/petals/*.json`; the two styles can be mixed. In a mapping’s `from` path, `active_palette` is a petal-scoped macro for the selected palette’s value for that petal. See [Configuration](./docs/configuration.md).
 
+[![Bloom running in Ghostty beside the Bloom source code in Zed](./media/bloom-demo-poster.webp)][demo]
 
-[![Bloom running in Ghostty beside the Bloom source code in Zed](./media/bloom-demo-poster.webp)](./media/bloom-demo.mp4)
+To see Bloom in full action click [here][demo] :3
 
-[Watch the full demo (53 seconds)](./media/bloom-demo.mp4) to see Bloom switch themes, update Fastfetch logos, and change fonts and comment styles.
-
+[demo]: https://cdn.jsdelivr.net/gh/proudhAteR/bloom@02764c1d7d12dff316b0d0517e7c2e1746ec3206/media/bloom-demo.mp4
 
 ## Install
 
