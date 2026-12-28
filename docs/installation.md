@@ -1,11 +1,26 @@
 ---
 title: Installation
-description: "Build Bloom from source on macOS or Linux, verify the installation, and open your config."
+description: "Install Bloom with Homebrew or from source on macOS or Linux, verify the installation, and open your config."
 order: 2
 group: Getting started
 ---
 
 ## Install
+
+### Homebrew
+
+The [Bloom tap](https://github.com/proudhAteR/homebrew-tap) provides the alpha on macOS and Linux. Review the [formula](https://github.com/proudhAteR/homebrew-tap/blob/main/Formula/bloom-alpha.rb) before trusting it. Skip the second command if your Homebrew version predates `brew trust`.
+
+```sh
+brew tap proudhater/tap
+brew trust --formula proudhater/tap/bloom-alpha
+brew install proudhater/tap/bloom-alpha
+bloom --version
+```
+
+Homebrew builds `0.2.0-alpha.1` from source and handles Bun as a build dependency. Later releases with binary archives use prebuilt executables on Apple Silicon, Intel Macs and glibc Linux (ARM64 and x64). If you previously installed from source, run `type -a bloom` to check for an older copy earlier in your PATH.
+
+### From source
 
 Install Git and [Bun](https://bun.com) first. In a terminal, switch to the directory where you want to keep the Bloom source code and run the following commands.
 
@@ -50,7 +65,14 @@ The first time you run `edit`, `peek`, or `apply`, Bloom creates a missing confi
 
 ## Updating
 
-Run the update from the Bloom source directory you cloned earlier.
+For Homebrew installations, stay on the alpha channel with these commands.
+
+```sh
+brew update
+brew upgrade proudhater/tap/bloom-alpha
+```
+
+For source installations, run the update from the Bloom source directory you cloned earlier.
 
 ```sh
 git pull --ff-only && ./install.sh

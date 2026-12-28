@@ -15,7 +15,9 @@ To see Bloom in full action click [here][demo] :3
 
 ## Install
 
-With Git and [Bun](https://bun.com) installed, clone the `main` branch and run `./install.sh` from the project directory. The script installs dependencies and builds Bloom locally.
+Install the alpha from the [Homebrew tap](./docs/installation.md#homebrew) on macOS or Linux.
+
+To build from source with Git and [Bun](https://bun.com) installed, clone the `main` branch and run `./install.sh` from the project directory. The script installs dependencies and builds Bloom locally.
 
 [Installation commands and updates](./docs/installation.md#install)
 
