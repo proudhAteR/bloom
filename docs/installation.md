@@ -9,16 +9,16 @@ group: Getting started
 
 ### Homebrew
 
-The [Bloom tap](https://github.com/proudhAteR/homebrew-tap) provides the alpha on macOS and Linux. Review the [formula](https://github.com/proudhAteR/homebrew-tap/blob/main/Formula/bloom-alpha.rb) before trusting it. Skip the second command if your Homebrew version predates `brew trust`.
+The [Bloom tap](https://github.com/proudhAteR/homebrew-tap) provides Bloom on macOS and Linux. Use the full formula name to avoid an unrelated cask. Review the [formula](https://github.com/proudhAteR/homebrew-tap/blob/main/Formula/bloom.rb) before trusting it. Skip the second command if your Homebrew version predates `brew trust`.
 
 ```sh
 brew tap proudhater/tap
-brew trust --formula proudhater/tap/bloom-alpha
-brew install proudhater/tap/bloom-alpha
+brew trust --formula proudhater/tap/bloom
+brew install proudhater/tap/bloom
 bloom --version
 ```
 
-Run `brew info proudhater/tap/bloom-alpha` to see which version the tap offers. Homebrew handles any build dependencies automatically.
+Run `brew info proudhater/tap/bloom` to see which version the tap offers. Homebrew handles any build dependencies automatically.
 
 If you previously installed from source, run `type -a bloom` to check for an older copy earlier in your PATH.
 
@@ -65,13 +65,19 @@ If you haven’t set `VISUAL` or `EDITOR`, specify an installed editor, such as 
 
 The first time you run `edit`, `peek`, or `apply`, Bloom creates a missing config from its bundled template. The starter petal is blank, so applying it won’t update any apps. [Link an app](./configuration.md#petals) inline in `config.json` or in a file under `~/.config/bloom/petals/` before your first apply.
 
+## Uninstalling with Homebrew
+
+```sh
+brew uninstall proudhater/tap/bloom
+```
+
 ## Updating
 
-For Homebrew installations, stay on the alpha channel with these commands.
+For Homebrew installations, run the following commands.
 
 ```sh
 brew update
-brew upgrade proudhater/tap/bloom-alpha
+brew upgrade proudhater/tap/bloom
 ```
 
 For source installations, run the update from the Bloom source directory you cloned earlier.
