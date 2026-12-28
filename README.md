@@ -1,5 +1,3 @@
-![](bloom.png)
-
 # 🌸 Bloom
 
 > [!WARNING]
@@ -9,13 +7,11 @@ Bloom keeps your preferences in one place. Each linked app is a **petal**: a con
 
 Keep everything in one `config.json` or split palettes and petals into `~/.config/bloom/palettes/*.json` and `~/.config/bloom/petals/*.json`; the two styles can be mixed. In a mapping’s `from` path, `active_palette` is a petal-scoped macro for the selected palette’s value for that petal. See [Configuration](./docs/configuration.md).
 
-## Demo
 
-https://github.com/user-attachments/assets/45aedaeb-dd98-4d0e-8844-9c5e9ce7e4bc
+[![Bloom running in Ghostty beside the Bloom source code in Zed](./media/bloom-demo-poster.webp)](./media/bloom-demo.mp4)
 
-> [!Warning]
-> The delay between the command run and terminal update happens because I have to run a manual keybind to reload my config.
-> It is ghostty's default behavior
+[Watch the full demo (53 seconds)](./media/bloom-demo.mp4) to see Bloom switch themes, update Fastfetch logos, and change fonts and comment styles.
+
 
 ## Install
 
