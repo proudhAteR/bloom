@@ -19,9 +19,13 @@ test("reject invalid versions, downgrades and metadata-only changes", () => {
 
 // Run the actual workflow shell with a local stand-in for every GitHub call.
 const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/release.yml").text()) as {
-    jobs: { release: { steps: { id?: string; run: string }[] } };
+    jobs: {
+        release: { steps: { id?: string; run: string }[] };
+        "sync-dev": { steps: { run: string }[] };
+    };
 };
 const publish = workflow.jobs.release.steps.find(step => step.id === "publish")!.run;
+const syncDev = workflow.jobs["sync-dev"].steps[0]!.run;
 
 function simulateRelease(head: string, tagSha: string, state = "missing") {
     const mock = `
@@ -89,6 +93,48 @@ test("stop before tagging damaged assets and leave partial drafts for review", (
     for (const result of [simulateRelease("tested", "", "corrupt"), simulateRelease("tested", "tested", "draft")]) {
         expect(result.code).not.toBe(0);
         expect(result.output).not.toMatch(/POST|release create/);
+    }
+});
+
+function simulateSync(status: string, main = "tested") {
+    const mock = `
+        gh() {
+            case "$1 $2" in
+                "api repos/test/bloom/git/ref/heads/main") echo "$MAIN_SHA" ;;
+                "api repos/test/bloom/git/ref/heads/dev") echo "dev-sha" ;;
+                "api repos/test/bloom/compare/dev-sha...$MAIN_SHA") echo "$STATUS" ;;
+                "api --method") echo "$*" ;;
+                *) exit 2 ;;
+            esac
+        }
+    `;
+    const result = Bun.spawnSync(["bash", "-c", mock + syncDev], {
+        env: {
+            PATH: process.env.PATH, GH_REPO: "test/bloom", GITHUB_SHA: "tested",
+            MAIN_SHA: main, STATUS: status,
+        },
+    });
+    return { code: result.exitCode, output: result.stdout.toString() };
+}
+
+test("include the release merge in dev without losing newer work", () => {
+    for (const status of ["identical", "behind"]) {
+        const result = simulateSync(status);
+        expect(result.code).toBe(0);
+        expect(result.output).not.toMatch(/PATCH|POST/);
+    }
+    const fastForward = simulateSync("ahead");
+    expect(fastForward.code).toBe(0);
+    expect(fastForward.output).toContain("PATCH repos/test/bloom/git/refs/heads/dev -f sha=tested");
+    expect(fastForward.output).not.toContain("POST");
+    const merge = simulateSync("diverged");
+    expect(merge.code).toBe(0);
+    expect(merge.output).toContain("POST repos/test/bloom/merges -f base=dev -f head=tested");
+    expect(merge.output).toContain("commit_message=Sync dev with main after release");
+    expect(merge.output).not.toContain("PATCH");
+    for (const result of [simulateSync("ahead", "newer"), simulateSync("unknown")]) {
+        expect(result.code).toBe(1);
+        expect(result.output).not.toMatch(/PATCH|POST/);
     }
 });
 

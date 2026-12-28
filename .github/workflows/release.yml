@@ -73,3 +73,49 @@ jobs:
           gh release create "$TAG" --verify-tag --target "$GITHUB_SHA" \
             --title "Bloom $TAG" --generate-notes --prerelease="$PRERELEASE" \
             "${archives[@]}" checksums.txt
+
+  sync-dev:
+    name: Sync dev with main
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Include the release merge in dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          main=$(gh api "$api/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "::error::This run no longer targets the tip of main."
+            exit 1
+          fi
+          dev=$(gh api "$api/git/ref/heads/dev" --jq .object.sha)
+          status=$(gh api "$api/compare/$dev...$main" --jq .status)
+          case "$status" in
+            identical)
+              echo "dev already matches main."
+              ;;
+            behind)
+              echo "dev already contains main."
+              ;;
+            ahead)
+              gh api --method PATCH "$api/git/refs/heads/dev" -f sha="$main" --silent
+              echo "Fast-forwarded dev to main."
+              ;;
+            diverged)
+              gh api --method POST "$api/merges" -f base=dev -f head="$main" \
+                -f commit_message="Sync dev with main after release" --silent
+              echo "Merged main into dev."
+              ;;
+            *)
+              echo "::error::Unexpected comparison status: $status"
+              exit 1
+              ;;
+          esac
