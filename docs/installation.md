@@ -18,7 +18,9 @@ brew install proudhater/tap/bloom-alpha
 bloom --version
 ```
 
-Homebrew builds `0.2.0-alpha.1` from source and handles Bun as a build dependency. Later releases with binary archives use prebuilt executables on Apple Silicon, Intel Macs and glibc Linux (ARM64 and x64). If you previously installed from source, run `type -a bloom` to check for an older copy earlier in your PATH.
+Run `brew info proudhater/tap/bloom-alpha` to see which version the tap offers. Homebrew handles any build dependencies automatically.
+
+If you previously installed from source, run `type -a bloom` to check for an older copy earlier in your PATH.
 
 ### From source
 

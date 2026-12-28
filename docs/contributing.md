@@ -64,13 +64,13 @@ Before merging, verify the latest `dev` commit matches the reviewed release and 
 
 ### Automatic release publication
 
-Set `package.json` to a higher semantic version than the one on `main`. For example, `0.1.0-alpha.2` follows `0.1.0-alpha.1`. The release PR check rejects an existing tag or a version that only changes build metadata.
+Set `package.json` to a higher semantic version than the one on `main`. The release PR check rejects an existing tag or a version that only changes build metadata.
 
 After the human merge, GitHub Actions validates the new `main` commit again. If validation passes, it creates a lightweight `v<version>` tag at that commit and publishes a GitHub Release with generated notes. Versions with a prerelease suffix such as `-alpha.2` are marked as prereleases. Label contributions with `enhancement`, `bug` or `documentation` to group the notes.
 
 ### Release binaries
 
-Ubuntu builds four archives for macOS and Linux on ARM64 and x64 using Bun 1.3.9. Each archive contains the executable `bloom` and `LICENSE`. The Linux builds require glibc. The macOS builds are ad-hoc signed with a checksum-pinned copy of rcodesign. They lack Apple Developer ID signing and notarization, so Gatekeeper may block downloaded binaries.
+Ubuntu builds four archives for macOS and Linux on ARM64 and x64 using the Bun version pinned in `.github/workflows/ci.yml`. Each archive contains the executable `bloom` and `LICENSE`. The Linux builds require glibc. The macOS builds are ad-hoc signed with a checksum-pinned copy of rcodesign. They lack Apple Developer ID signing and notarization, so Gatekeeper may block downloaded binaries.
 
 The `ci.yml` workflow runs checks and calls `build-binaries.yml` for release PRs, pushes to `main` and PRs changing workflow or release script files. The required `Validate (ubuntu-latest)` check waits for tests and any requested artifact. Only pushes to `main` can call `.github/workflows/release.yml` to publish. The separate `.github/release.yml` configures release note categories.
 
