@@ -96,14 +96,15 @@ test("stop before tagging damaged assets and leave partial drafts for review", (
     }
 });
 
-function simulateSync(status: string, main = "tested") {
+function simulateSync(status: string, main = "tested", existing = "") {
     const mock = `
         gh() {
             case "$1 $2" in
                 "api repos/test/bloom/git/ref/heads/main") echo "$MAIN_SHA" ;;
                 "api repos/test/bloom/git/ref/heads/dev") echo "dev-sha" ;;
                 "api repos/test/bloom/compare/dev-sha...$MAIN_SHA") echo "$STATUS" ;;
-                "api --method") echo "$*" ;;
+                "pr list") echo "$EXISTING" ;;
+                "pr create") echo "$*" ;;
                 *) exit 2 ;;
             esac
         }
@@ -111,30 +112,32 @@ function simulateSync(status: string, main = "tested") {
     const result = Bun.spawnSync(["bash", "-c", mock + syncDev], {
         env: {
             PATH: process.env.PATH, GH_REPO: "test/bloom", GITHUB_SHA: "tested",
-            MAIN_SHA: main, STATUS: status,
+            MAIN_SHA: main, STATUS: status, EXISTING: existing,
         },
     });
     return { code: result.exitCode, output: result.stdout.toString() };
 }
 
-test("include the release merge in dev without losing newer work", () => {
+test("open a merge-commit sync PR from main into dev without duplicating it", () => {
     for (const status of ["identical", "behind"]) {
         const result = simulateSync(status);
         expect(result.code).toBe(0);
-        expect(result.output).not.toMatch(/PATCH|POST/);
+        expect(result.output).not.toContain("pr create");
     }
-    const fastForward = simulateSync("ahead");
-    expect(fastForward.code).toBe(0);
-    expect(fastForward.output).toContain("PATCH repos/test/bloom/git/refs/heads/dev -f sha=tested");
-    expect(fastForward.output).not.toContain("POST");
-    const merge = simulateSync("diverged");
-    expect(merge.code).toBe(0);
-    expect(merge.output).toContain("POST repos/test/bloom/merges -f base=dev -f head=tested");
-    expect(merge.output).toContain("commit_message=Sync dev with main after release");
-    expect(merge.output).not.toContain("PATCH");
+    for (const status of ["ahead", "diverged"]) {
+        const result = simulateSync(status);
+        expect(result.code).toBe(0);
+        expect(result.output).toContain("pr create --repo test/bloom --base dev --head main");
+        expect(result.output).toContain("--title Sync dev with main after release");
+        expect(result.output).toContain("Merge with a merge commit, not squash.");
+    }
+    const existing = simulateSync("ahead", "tested", "12");
+    expect(existing.code).toBe(0);
+    expect(existing.output).toContain("Pull request #12 already syncs dev with main.");
+    expect(existing.output).not.toContain("pr create");
     for (const result of [simulateSync("ahead", "newer"), simulateSync("unknown")]) {
         expect(result.code).toBe(1);
-        expect(result.output).not.toMatch(/PATCH|POST/);
+        expect(result.output).not.toContain("pr create");
     }
 });
 

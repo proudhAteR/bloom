@@ -4,6 +4,7 @@
 
 - Start each change on a topic branch from the latest `origin/dev`. For contributions, target `dev` explicitly when opening a pull request (`gh pr create --base dev`).
 - Only release PRs from this repository’s `dev` may target `main`. Agents may prepare them but must never approve, merge, enqueue, enable auto-merge, or push to `main`. Only a human owner or repository administrator may manually merge a release PR. Follow the [maintainer release process](docs/contributing.md#releasing-to-main).
+- After a release, the workflow opens a PR from `main` into `dev`. A human must merge it with a merge commit, not squash; agents must never merge it or rewrite `dev`.
 
 ## Code Review Rules
 

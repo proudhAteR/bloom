@@ -75,15 +75,16 @@ jobs:
             "${archives[@]}" checksums.txt
 
   sync-dev:
-    name: Sync dev with main
+    name: Open dev sync pull request
     needs: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
+      pull-requests: write
     steps:
-      - name: Include the release merge in dev
+      - name: Open a pull request from main into dev
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -99,23 +100,24 @@ jobs:
           dev=$(gh api "$api/git/ref/heads/dev" --jq .object.sha)
           status=$(gh api "$api/compare/$dev...$main" --jq .status)
           case "$status" in
-            identical)
-              echo "dev already matches main."
-              ;;
-            behind)
+            identical|behind)
               echo "dev already contains main."
+              exit 0
               ;;
-            ahead)
-              gh api --method PATCH "$api/git/refs/heads/dev" -f sha="$main" --silent
-              echo "Fast-forwarded dev to main."
-              ;;
-            diverged)
-              gh api --method POST "$api/merges" -f base=dev -f head="$main" \
-                -f commit_message="Sync dev with main after release" --silent
-              echo "Merged main into dev."
+            ahead|diverged)
               ;;
             *)
               echo "::error::Unexpected comparison status: $status"
               exit 1
               ;;
           esac
+          existing=$(gh pr list --repo "$GH_REPO" --base dev --head main --state open \
+            --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            echo "Pull request #$existing already syncs dev with main."
+            exit 0
+          fi
+          gh pr create --repo "$GH_REPO" --base dev --head main \
+            --title "Sync dev with main after release" \
+            --body "Bring the published release merge from main into dev so dev stays up to date. Merge with a merge commit, not squash."
+          echo "Opened pull request to sync dev with main."

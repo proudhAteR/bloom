@@ -68,7 +68,7 @@ Set `package.json` to a higher semantic version than the one on `main`. The rele
 
 After the human merge, GitHub Actions validates the new `main` commit again. If validation passes, it creates a lightweight `v<version>` tag at that commit and publishes a GitHub Release with generated notes. Versions with a prerelease suffix such as `-alpha.2` are marked as prereleases. Label contributions with `enhancement`, `bug` or `documentation` to group the notes.
 
-The release workflow then updates `dev` so it includes the release merge from `main`. It fast-forwards `dev` when `dev` has not advanced since the release, or merges `main` into `dev` when new work landed on `dev` first. The `dev` ruleset must allow the GitHub Actions integration to bypass its branch rules so this job can update `dev`.
+The release workflow then opens a pull request from `main` into `dev` so a maintainer can bring the release merge into `dev`. **Merge that pull request with a merge commit, not squash**, so `main` becomes part of `dev`’s history. The `dev` ruleset allows both squash and merge commits for this reason; regular contribution PRs should still be squash-merged.
 
 ### Release binaries
 

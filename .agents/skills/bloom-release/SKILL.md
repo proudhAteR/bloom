@@ -16,7 +16,7 @@ description: Recommend the next Bloom version, prepare a version bump or resume 
    **Human merge required. Only the repository owner or a repository administrator may manually merge this release. Agents must never merge it or enable automatic merging.**
 
 6. Return the PR link, checks and outstanding issues. Stop. If protections are missing or checks fail, flag them for the owner.
-7. When resuming after the human merge and publication, verify the release workflow updated `dev` to include `main`. If it failed, report the failure without rewriting `dev` or discarding newer commits.
+7. When resuming after the human merge and publication, verify the release workflow opened a pull request from `main` into `dev`. Tell the user to merge it with a merge commit, not squash. Never merge that pull request or rewrite `dev` yourself. If the workflow failed, report the failure without discarding newer commits.
 
 ## Version approval
 
