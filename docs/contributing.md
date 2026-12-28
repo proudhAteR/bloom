@@ -68,9 +68,15 @@ Set `package.json` to a higher semantic version than the one on `main`. For exam
 
 After the human merge, GitHub Actions validates the new `main` commit again. If validation passes, it creates a lightweight `v<version>` tag at that commit and publishes a GitHub Release with generated notes. Versions with a prerelease suffix such as `-alpha.2` are marked as prereleases. Label contributions with `enhancement`, `bug` or `documentation` to group the notes.
 
+### Release binaries
+
+Ubuntu builds four archives for macOS and Linux on ARM64 and x64 using Bun 1.3.9. Each archive contains the executable `bloom` and `LICENSE`. The Linux builds require glibc. The macOS builds are ad-hoc signed with a checksum-pinned copy of rcodesign. They lack Apple Developer ID signing and notarization, so Gatekeeper may block downloaded binaries.
+
+Release PRs and PRs changing the workflow or build script exercise the packaging step without publishing. The Ubuntu runner checks the Linux x64 executable’s version. After the merge, a separate job verifies all four archives against `checksums.txt` before tagging and attaching them to the release. Only that job can write to the repository.
+
 ### Recovering a failed release
 
-Check the failed step in [Actions](https://github.com/proudhAteR/bloom/actions/workflows/ci.yml). If the commit is still the tip of `main`, rerun the failed job after resolving any temporary error. It can reuse a tag pointing directly to that commit and leaves an existing release unchanged. If the tag points elsewhere or `main` has advanced, stop and inspect the history. Prepare a new version through `dev` when needed. Never move an existing release tag.
+Check the failed step in [Actions](https://github.com/proudhAteR/bloom/actions/workflows/ci.yml). If the commit is still the tip of `main`, rerun the failed job after resolving any temporary error. It can reuse a tag pointing directly to that commit and leaves a published release unchanged. If the build artifact has expired after seven days, rerun all jobs to rebuild it. If an upload left a draft, inspect its assets and notes before retrying. Resolve the draft manually or discard only the incomplete draft while keeping the tag. If the tag points elsewhere or `main` has advanced, stop and inspect the history. Prepare a new version through `dev` when needed. Never move an existing release tag.
 
 ## License
 
