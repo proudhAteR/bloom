@@ -26,6 +26,9 @@ models/
     JsonContent.ts          JSON/JSONC document model
     GhosttyContent.ts       Line-preserving Ghostty document model
     TomlContent.ts          TOML document model
+    BordersContent.ts       JankyBorders script document model
+  SourceLines.ts            Exact text and line-ending splitting/joining
+  ShellScript.ts            sh-syntax shell parsing, static words, calls, and arrays
 services/
   PaletteLoader.ts          Optional external palette file loader
   PaletteResolver.ts        Builds combined palettes and computed theme.active
@@ -37,11 +40,13 @@ services/
     JsonEditor.ts           Bun.JSONC parser -> JsonContent
     GhosttyEditor.ts        Line parser -> GhosttyContent
     TomlEditor.ts           TOML parser -> TomlContent
+    BordersEditor.ts        Shell script parser -> BordersContent
 utils/
   cli.ts                    ASCII banner/menu, color, error reporting
   configPath.ts             ${...} interpolation for config paths
   file.ts                   ~ expansion, paths, config/palette/petal paths, seeding, editor spawn
   ghostty.ts                Ghostty line parser
+  borders.ts                JankyBorders script parser and option updater
   validation.ts             Config and petal validation
 tests/                      Bun tests for CLI, paths, palettes, Ghostty, JSON editor
 ```
@@ -90,6 +95,7 @@ Bloom separates **what a file contains** from **how it is read and cloned**:
 
 - **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `read()`, `set()`, `apply()`, `cleanup()`, and `backup()`. Subclasses implement format-specific parsing results, field updates, and serialization while preserving comments and formatting as far as the format allows.
 - **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements the shared `clone()` flow: ask the subclass to parse the source into content; only after parsing succeeds, write the exact snapshot bytes to the temporary working file. Concrete editors (`JsonEditor`, `GhosttyEditor`, `TomlEditor`) only implement `parse()`.
+- **`ShellScript`** (`models/ShellScript.ts`) wraps parsed `sh-syntax` AST nodes with exact UTF-16 source offsets, static word decoding, quote-aware value rendering, command lookups, array assignments, and line metadata. Shell-based formats reuse these generic pieces instead of writing their own shell tokenizer; `utils/borders.ts` only adds Borders-specific option discovery and in-place editing.
 - **`PetalBatch`** owns editor selection and the stage/commit lifecycle.
 - **`PaletteLoader`**, **`PaletteResolver`**, **`PetalLoader`**, **`PetalResolver`**, and **`EffectiveConfig`** load optional palette and petal files, validate and combine them with the persisted config, and expose read-only path lookups with active-palette diagnostics.
 
@@ -100,6 +106,7 @@ Current format-specific behavior:
 | `JsonContent` | `dot-prop` paths over parsed JSON; remembers mutations | `jsonc-parser` edits the snapshot using the detected indentation and line endings |
 | `GhosttyContent` | Parsed line objects; looks up/updates the last active assignment | Rebuilds text from original line strings plus replacements/appends; preserves comments and endings |
 | `TomlContent` | `dot-prop` paths over parsed tables; rejects `null` recursively | `@decimalturn/toml-patch` patch of the original text, preserving comments |
+| `BordersContent` | Borders option names in the active `borders` command or referenced array; looks up/updates the last active occurrence | Replaces only the matching `key=value` token in the captured source lines; preserves comments, spacing, quoting style, and endings |
 
 ## Adding a format or editor
 
@@ -126,6 +133,8 @@ bun test
 - `tests/paletteFiles.test.ts` covers optional external palette directories: missing/empty directories, deterministic loading, comment/trailing-comma policy, ignored entries, mixed/duplicate sources, malformed files, and filesystem errors.
 - `tests/petalFiles.test.ts` covers optional external petal directories: filename-derived names, missing/empty directories, deterministic loading, mixed/duplicate sources, validation, and filesystem errors.
 - `tests/ghostty.test.ts` covers the Ghostty line parser and content updates (comments, repeated keys, empty values, line endings).
+- `tests/shellScript.test.ts` covers the reusable shell layer: command and array lookups, static word decoding, quoting, dynamic-expression rejection, byte-to-UTF-16 offsets, and line metadata.
+- `tests/borders.test.ts` covers the JankyBorders script parser, full-config reads, in-place updates, appends, quoting, repeated options, and rejected layouts.
 - `tests/services/Editors/JsonEditor.test.ts` covers file utilities and `JsonContent`/`JsonEditor` behavior: JSONC comments, nested and array paths, invalid indexes, non-container traversal, snapshot isolation, backups, and cleanup.
 
 There is no lint or format script configured. Match the existing four-space indentation, double quotes, and JSDoc style in the surrounding files.
