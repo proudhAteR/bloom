@@ -2,9 +2,10 @@ name: automated-testing
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    branches: [dev, main]
 
 permissions:
   contents: read
@@ -16,6 +17,17 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Check pull request base
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          BASE_REPO_ID: ${{ github.event.repository.id }}
+        run: |
+          if [[ "$GITHUB_HEAD_REF" != dev || -z "$HEAD_REPO_ID" || "$HEAD_REPO_ID" != "$BASE_REPO_ID" ]]; then
+            echo "::error::Only release PRs from this repository's dev branch may target main. Target dev for contributions."
+            exit 1
+          fi
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false

@@ -17,7 +17,7 @@ group: Community
 Install Git and [Bun](https://bun.com), then clone the repository and install its dependencies.
 
 ```sh
-git clone https://github.com/proudhAteR/bloom.git
+git clone --branch dev https://github.com/proudhAteR/bloom.git
 cd bloom
 bun install
 ```
@@ -43,14 +43,24 @@ See the [project roadmap](https://github.com/proudhAteR/bloom#whats-next) for id
 
 ## Opening a pull request
 
-1. Fork the repo and create a branch for your change.
+1. Create a topic branch from the latest `dev`. If you use a fork, make sure it includes the upstream `dev` branch.
 2. Keep the change focused — one feature or fix per pull request.
 3. Run `bun test`, and add tests when you touch behavior.
-4. Describe what changed and why in the pull request.
+4. Choose **`proudhAteR/bloom:dev`** as the base of your pull request. Describe what changed and why. If you selected `main` by mistake, edit the base branch to `dev` and recheck the diff.
 
 For a new format or editor, the [Architecture guide](./architecture.md#adding-a-format-or-editor) lists the files to add and wire up.
 
 Not sure where to start? Open an [issue](https://github.com/proudhAteR/bloom/issues) and say hi — I'd love to hear what you want Bloom to do next.
+
+## Releasing to main
+
+Only a release PR from this repository’s `dev` branch may target `main`. Include the version, changes, tested commit and validation results. Send fixes through `dev`, including urgent ones.
+
+**Only the repository owner or a repository administrator may manually merge a release PR.** Agents may prepare the version bump and open the PR. They must stop there. Never use auto-merge or a merge queue for releases.
+
+To prepare a release with Codex, ask `$bloom-release` to prepare a version bump. Review and merge the bump PR into `dev`, then ask the skill to resume and open the release PR. You can also follow these steps manually.
+
+Before merging, verify the latest `dev` commit matches the reviewed release and all required checks passed. Use a merge commit to preserve the shared history of the two branches.
 
 ## License
 

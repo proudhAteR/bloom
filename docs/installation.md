@@ -10,7 +10,7 @@ group: Getting started
 Install Git and [Bun](https://bun.com) first. In a terminal, switch to the directory where you want to keep the Bloom source code and run the following commands.
 
 ```sh
-git clone https://github.com/proudhAteR/bloom.git &&
+git clone --branch main https://github.com/proudhAteR/bloom.git &&
   cd bloom &&
   ./install.sh
 ```

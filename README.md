@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/45aedaeb-dd98-4d0e-8844-9c5e9ce7e4bc
 
 ## Install
 
-With Git and [Bun](https://bun.com) installed, clone this repository and run `./install.sh` from the project directory. The script installs dependencies and builds Bloom locally.
+With Git and [Bun](https://bun.com) installed, clone the `main` branch and run `./install.sh` from the project directory. The script installs dependencies and builds Bloom locally.
 
 [Installation commands and updates](./docs/installation.md#install)
 
