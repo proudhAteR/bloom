@@ -1,7 +1,4 @@
-type SourceLine = {
-    text: string;
-    ending: string;
-};
+import { SourceLines, type SourceLine } from "../models/SourceLines";
 
 export type GhosttyLine = SourceLine & (
     | { kind: "assignment"; key: string; value: string; }
@@ -10,9 +7,7 @@ export type GhosttyLine = SourceLine & (
 
 /** Identifies assignments without changing the source or collapsing repeated keys. */
 export function parseGhosttyConfig(source: string): GhosttyLine[] {
-    return [...source.matchAll(/([^\r\n]*)(\r\n|\n|\r|$)/g)]
-        .filter(([match]) => match !== "")
-        .map(([, text = "", ending = ""]) => parseLine(text, ending));
+    return SourceLines.split(source).map(({ text, ending }) => parseLine(text, ending));
 }
 
 function parseLine(text: string, ending: string): GhosttyLine {
