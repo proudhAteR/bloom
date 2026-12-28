@@ -1,0 +1,26 @@
+name: Rebuild Bloom documentation
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**"]
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request a website build from Cloudflare
+        env:
+          HOOK: ${{ secrets.BLOOM_DOCS_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          if [[ "$HOOK" != https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/?* ]]; then
+            echo "::error::Configure BLOOM_DOCS_DEPLOY_HOOK as described in .github/docs-deployment.md."
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 30 --request POST "$HOOK" |
+            jq -er 'select(.success == true and .result.branch == "main" and .result.worker == "bloom-website")
+              | .result.build_uuid | strings | select(length > 0) | "Cloudflare accepted website build \(.)"'
