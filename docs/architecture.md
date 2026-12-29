@@ -28,7 +28,9 @@ models/
     TomlContent.ts          TOML document model
   SourceLines.ts            Exact text and line-ending splitting/joining
   Shell/
-    ShellScript.ts          Original Bash source and declaration lookups
+    ShellScript.ts          Declaration lookups and source-preserving rendering
+    ShellTarget.ts          Pending whole-word or named option edit
+    ShellVariable.ts        Editable right-hand side of a standalone assignment
     ShellCommand.ts         Command identification and arguments
     ShellArray.ts           Indexed array declarations and elements
     ShellWord.ts            Source spans, decoded values and quoting
@@ -112,9 +114,9 @@ Current format-specific behavior:
 
 ## Shell inspection
 
-Shell inspection is internal. Bloom does not yet register a `shell` petal format.
+Shell inspection and editing are internal. Bloom does not yet register a `shell` petal format.
 
-`ShellParser` is the only service that imports `unbash`. It reads Bash source without running it. The parser checks the whole syntax tree for reported errors, including nested scripts and incomplete here-documents. It then collects only top-level commands and ordinary array declarations. Commands inside functions, conditionals, pipelines, subshells and command substitutions stay out of the results.
+`ShellParser` is the only service that imports `unbash`. It reads Bash source without running it. The parser checks the whole syntax tree for reported errors, including nested scripts and incomplete here-documents. It then collects top-level commands, standalone variable assignments and ordinary array declarations. Commands inside functions, conditionals, pipelines, subshells and command substitutions stay out of the results.
 
 ```ts
 const script = new ShellParser().parse('options=(width=6)\n~/.bun/bin/app "${options[@]}"');
@@ -132,6 +134,34 @@ command?.args[0]?.isStatic; // false, the array reference requires expansion
 - **`ShellWord`** keeps the original spelling, quote style and decoded value for supported single-line literals. The `wholeQuoted` flag distinguishes `"width=6"` from `width="6"`. Dynamic and multiline words retain their source span but have no static value. Calling `assignment()` on one throws a `TypeError`.
 
 The parser normalizes CRLF in a temporary string because `unbash` treats carriage returns as word content. It maps offsets back to the original UTF-16 positions so `script.source.slice(word.start, word.end)` always yields `word.raw`, even with mixed line endings and emoji. LF-only scripts use the parser's offsets directly.
+
+### Editing Shell values in memory
+
+Use the singular lookups `variable()`, `array()` and `command()` to select an existing target. A missing name returns `undefined`. An ambiguous match throws a `TypeError`. Variables and arrays share a namespace, so a name assigned both ways is ambiguous.
+
+```ts
+const script = new ShellParser().parse([
+    'FONT="Mono" # default',
+    "colors=(red blue)",
+    "options=(width=6)",
+    "app height=40 &",
+].join("\n"));
+
+script.variable("FONT")?.set("Geist Mono");
+script.array("colors")?.element(0)?.set("green");
+script.array("options")?.assignment("width")?.set("8");
+script.command("app")?.assignment("height")?.set("45");
+
+script.variable("FONT")?.read(); // "Geist Mono"
+const updated = script.render();
+```
+
+The first line of `updated` is `FONT="Geist Mono" # default`. The original text remains available through `script.source`. Neither parsing nor rendering writes to disk or runs the script.
+
+- **Variables.** `ShellVariable` extends `ShellTarget` and covers only the value after the equals sign. Empty assignments such as `FONT=` are editable. Command-local assignments such as `FONT=Mono app` are skipped. Declaration builtins such as `export FONT=Mono`, dynamic values and unquoted home-directory expansions are unsupported.
+- **Options and elements.** `assignment(key)` requires a unique key and static words throughout the argument or element list. An expansion could introduce a duplicate key at runtime. `element(index)` selects one word by its original zero-based source position. A named option and its array index may be read together, but conflicting writes to the same word throw before replacing the pending edit.
+- **Pending values.** Read a target with `read()` to see its latest value. Parsed words retain their original text. `set()` accepts single-line strings without NUL characters. Setting the original value cancels the edit and restores the exact spelling, including escapes.
+- **Rendering.** `ShellScript.render()` checks for overlapping ranges and replaces words from right to left, so a longer replacement cannot shift a remaining edit. The encoder preserves whole-word and value-only quotes and quotes unsafe unquoted replacements.
 
 ## Adding a format or editor
 
@@ -159,7 +189,9 @@ bun test
 - `tests/petalFiles.test.ts` covers optional external petal directories: filename-derived names, missing/empty directories, deterministic loading, mixed/duplicate sources, validation, and filesystem errors.
 - `tests/ghostty.test.ts` covers the Ghostty line parser and content updates (comments, repeated keys, empty values, line endings).
 - `tests/shellParser.test.ts` covers syntax errors, top-level discovery, dynamic expressions, Unicode, mixed line endings and source spans.
-- `tests/shellScript.test.ts` covers command and array lookups, duplicate arrays and unsupported assignments.
+- `tests/shellScript.test.ts` covers declaration lookups, ambiguity, overlapping ranges and rendering several edits in one document.
+- `tests/shellTarget.test.ts` covers named options, indexed elements, pending values, conflicting edits and literal quoting.
+- `tests/shellVariable.test.ts` covers standalone assignments, empty values, unsupported declarations and reversions.
 - `tests/shellCommand.test.ts` covers command names, executable paths, background invocations and dynamic executable words.
 - `tests/shellWord.test.ts` covers decoding, assignment keys, quote placement, escaping and offsets after multibyte text.
 - `tests/services/Editors/JsonEditor.test.ts` covers file utilities and `JsonContent`/`JsonEditor` behavior: JSONC comments, nested and array paths, invalid indexes, non-container traversal, snapshot isolation, backups, and cleanup.

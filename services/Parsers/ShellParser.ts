@@ -2,6 +2,7 @@ import { forEachChild, parse, type Command, type SyntaxNode, type Word } from "u
 import { ShellArray } from "../../models/Shell/ShellArray";
 import { ShellCommand } from "../../models/Shell/ShellCommand";
 import { ShellScript } from "../../models/Shell/ShellScript";
+import { ShellVariable } from "../../models/Shell/ShellVariable";
 import { ShellWord, type ShellQuote } from "../../models/Shell/ShellWord";
 
 /** Parser input with a mapping back to the original script's UTF-16 offsets. */
@@ -34,6 +35,7 @@ export class ShellParser {
 
         const commands: ShellCommand[] = [];
         const arrays: ShellArray[] = [];
+        const variables: ShellVariable[] = [];
         const unsupported = new Set<string>();
 
         for (const statement of ast.commands) {
@@ -42,7 +44,7 @@ export class ShellParser {
 
             const background = statement.background ?? false;
             if (command.name) {
-                const executable = this.word(command.name, document);
+                const executable = this.word(command.name, document, true);
                 if (executable.isStatic) {
                     const args = this.arguments(command, document, unsupported);
                     commands.push(new ShellCommand(executable, args, background));
@@ -57,7 +59,12 @@ export class ShellParser {
                     unsupported.add(entry.name);
                     continue;
                 }
-                if (entry.value.type !== "ArrayValue") continue;
+                if (entry.value.type === "Word") {
+                    const word = this.word(entry.value, document);
+                    if (word.isStatic) variables.push(new ShellVariable(entry.name, word));
+                    else unsupported.add(entry.name);
+                    continue;
+                }
 
                 const array = this.array(entry.name, entry.value.elements, document);
                 if (array) arrays.push(array);
@@ -65,7 +72,7 @@ export class ShellParser {
             }
         }
 
-        return new ShellScript(source, commands, arrays, unsupported);
+        return new ShellScript(source, commands, arrays, variables, unsupported);
     }
 
     /** unbash can return a partial tree and report errors inside lazy substitutions. */
@@ -110,14 +117,24 @@ export class ShellParser {
     }
 
     /** Keep multiline tokens intact, including continuations across normalized CRLFs. */
-    private word(word: Word, document: PreparedSource): ShellWord {
+    private word(word: Word, document: PreparedSource, executable = false): ShellWord {
         const start = document.index(word.pos);
         const end = document.index(word.end);
         const raw = document.source.slice(start, end);
-        const value = this.isStatic(word) ? word.value : undefined;
+        // Executable paths like ~/.bun/bin/app are matched by spelling, never expanded.
+        const literal = this.isStatic(word) && (executable || !this.expandsTilde(word));
+        const value = literal ? word.value : undefined;
         const quote = this.quoteStyle(word);
         const wholeQuoted = quote !== "" && word.parts?.length === 1;
         return new ShellWord(raw, value, start, end, quote, wholeQuoted);
+    }
+
+    /** unbash leaves unquoted home-directory expansions inside literal text. */
+    private expandsTilde(word: Word): boolean {
+        if (word.text.startsWith("~")) return true;
+        const afterSeparator = /[:=]~/;
+        if (!word.parts) return afterSeparator.test(word.text);
+        return word.parts.some(part => part.type === "Literal" && afterSeparator.test(part.text));
     }
 
     /** Only expose single-line literals. A parser value can still contain shell expansions. */

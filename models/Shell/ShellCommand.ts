@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { ShellTarget } from "./ShellTarget";
 import type { ShellWord } from "./ShellWord";
 
 /**
@@ -45,5 +46,14 @@ export class ShellCommand {
      */
     public matches(name: string): boolean {
         return this.name === name || this.executable === name;
+    }
+
+    /**
+     * Retrieves an editable `key=value` argument by name.
+     * @returns The target or undefined if the option is absent.
+     * @throws TypeError for duplicate keys or non-static arguments.
+     */
+    public assignment(key: string): ShellTarget | undefined {
+        return ShellTarget.find(this.args, key);
     }
 }

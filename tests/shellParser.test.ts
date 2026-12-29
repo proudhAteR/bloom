@@ -3,6 +3,24 @@ import { ShellParser } from "../services/Parsers/ShellParser";
 
 const parser = new ShellParser();
 
+test("only accepts literal tilde values while keeping home-relative executable names", () => {
+    const script = parser.parse(`opts=(~/bin "~/bin")\n~/.bun/bin/app color=~/file`);
+    const options = script.array("opts")!;
+    expect(options.at(0)?.isStatic).toBe(false);
+    expect(options.element(1)?.read()).toBe("~/bin");
+    expect(script.command("app")?.args[0]?.isStatic).toBe(false);
+});
+
+test("variable offsets exclude the key, equals sign and surrounding comments", () => {
+    const source = '# 😀\r\nTITLE="My app" # window title\r\n';
+    const script = parser.parse(source);
+    const title = script.variable("TITLE")!;
+    expect(title.name).toBe("TITLE");
+    expect(source.slice(title.word.start, title.word.end)).toBe('"My app"');
+    title.set("Updated");
+    expect(script.render()).toBe(source.replace("My app", "Updated"));
+});
+
 test("discovers only top-level commands and declarations", () => {
     const source = `
         app width=6

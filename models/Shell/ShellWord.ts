@@ -1,3 +1,5 @@
+import { ShellTarget } from "./ShellTarget";
+
 const SAFE_UNQUOTED_VALUE = /^[A-Za-z0-9_@%+=:,./-]+$/;
 const OPTION_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -13,6 +15,9 @@ export interface ShellAssignment {
 
 /** A single shell word and its exact range in the original script. */
 export class ShellWord {
+    private elementTarget?: ShellTarget;
+    private optionTarget?: ShellTarget;
+
     public constructor(
         /** Original spelling, including quotes and escapes. */
         public readonly raw: string,
@@ -31,6 +36,33 @@ export class ShellWord {
     /** Whether the word has a decoded, single-line literal value. */
     public get isStatic(): boolean {
         return this.value !== undefined;
+    }
+
+    /**
+     * Retrieves a stable target for the whole word or its named option.
+     * Inspecting either form does not reserve the word for editing.
+     *
+     * @param key The original option key, if editing just its value.
+     * @throws TypeError for unsupported words or a mismatched key.
+     */
+    public editable(key?: string): ShellTarget {
+        if (key === undefined) return this.elementTarget ??= new ShellTarget(this);
+        if (this.assignment()?.key !== key) {
+            throw new TypeError(`Invalid shell assignment '${key}'.`);
+        }
+        return this.optionTarget ??= new ShellTarget(this, key);
+    }
+
+    /** The sole modified target, if either representation has a pending edit. */
+    public get pending(): ShellTarget | undefined {
+        if (this.elementTarget?.modified) return this.elementTarget;
+        if (this.optionTarget?.modified) return this.optionTarget;
+        return undefined;
+    }
+
+    /** Encodes a replacement with this word's original quote style. */
+    public encode(value: string): string {
+        return ShellWord.quote(value, this.quote);
     }
 
     /**
