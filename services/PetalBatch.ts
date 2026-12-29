@@ -4,7 +4,6 @@ import type { Petal } from "../models/BloomConfig";
 import type { FileContent } from "../models/Contents/FileContent";
 import type { JsonValue } from "../models/Contents/JsonContent";
 import { fileFromPath, petalBackupPath, resolveFilePath } from "../utils/file";
-import { BordersEditor } from "./Editors/BordersEditor";
 import { GhosttyEditor } from "./Editors/GhosttyEditor";
 import { JsonEditor } from "./Editors/JsonEditor";
 import { TomlEditor } from "./Editors/TomlEditor";
@@ -13,7 +12,6 @@ const editors = {
     json: new JsonEditor(),
     ghostty: new GhosttyEditor(),
     toml: new TomlEditor(),
-    borders: new BordersEditor(),
 };
 
 /** A destination path paired with a copy of the value selected from Bloom's config. */

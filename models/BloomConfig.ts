@@ -62,4 +62,4 @@ export interface PetalFile {
     path: string;
 }
 
-export type PetalFormat = "json" | "toml" | "ghostty" | "css" | "borders";
+export type PetalFormat = "json" | "toml" | "ghostty";

@@ -1,6 +1,6 @@
 ---
 title: Supported formats
-description: "Choose a file format and see how Bloom updates JSON, JSONC, Ghostty, TOML, and JankyBorders settings."
+description: "Choose a file format and see how Bloom updates JSON, JSONC, Ghostty, and TOML settings."
 order: 8
 group: Reference
 ---
@@ -14,7 +14,6 @@ Each example below is one petal entry. It can live in your [`petals` array](./co
 | `json` | `.json`, `.jsonc` | JSON and JSON with comments |
 | `ghostty` | `.ghostty` | Ghostty's `key = value` config |
 | `toml` | `.toml` | TOML files with comments |
-| `borders` | none | JankyBorders `bordersrc` scripts |
 
 ## How Bloom picks a format
 
@@ -23,7 +22,7 @@ Each example below is one petal entry. It can live in your [`petals` array](./co
 - Extensionless paths default to JSON, so keep `"format": "ghostty"` for an older file named `~/.config/ghostty/config`. A file named `config.ghostty` works with or without that explicit format.
 - A non-empty `format` always wins over the extension. For example, a `.json` path with `"format": "toml"` is parsed and edited as TOML.
 - For other extensions, such as `.conf`, set `format` explicitly. Otherwise `bloom apply` fails with `Unknown extension '.conf' for petal '<name>'. Set its format explicitly.`
-- Format names are case-sensitive and must be one of `json`, `ghostty`, `toml`, or `borders`.
+- Format names are case-sensitive and must be one of `json`, `ghostty`, or `toml`.
 
 The destination file must already exist. Bloom reads it, parses it, and edits it in place; it does not generate app config files.
 
@@ -98,55 +97,6 @@ With `theme.palette` set to `catppuccin_mocha`, this mapping selects the corresp
 - **Value types.** Strings, numbers, booleans, arrays, and nested tables map cleanly to TOML. Dates already present in the TOML file are preserved.
 - **Repeated applies are stable.** Because the patch is generated from the captured source snapshot, applying the same value again does not keep changing the file.
 
-## JankyBorders
-
-`borders` petals edit [JankyBorders](https://github.com/FelixKratz/JankyBorders) configuration scripts such as `~/.config/borders/bordersrc`. Set `format` explicitly because `bordersrc` has no extension.
-
-```json
-{
-    "name": "borders",
-    "path": "~/.config/borders/bordersrc",
-    "format": "borders",
-    "mappings": [
-        { "from": "borders.width", "to": "width" },
-        { "from": "borders.active_color", "to": "active_color" },
-        { "from": "borders.inactive_color", "to": "inactive_color" }
-    ]
-}
-```
-
-The script can configure Borders with an options array and a call, or with a direct call:
-
-```bash
-#!/bin/bash
-
-options=(
-    style=round
-    width=6.0
-    hidpi=off
-    active_color=0xffe2e2e3
-    inactive_color=0xff414550
-    background_color=0x00000000
-    ax_focus=off
-    blacklist="Safari,kitty"
-    whitelist="Finder,Terminal"
-)
-
-borders "${options[@]}"
-```
-
-```bash
-borders style=round width=5.0 active_color=0xffe2e2e3 &
-```
-
-- **`to` paths** are Borders option names such as `style`, `active_color`, `inactive_color`, `background_color`, `width`, `hidpi`, `ax_focus`, `blacklist`, and `whitelist`.
-- **Minimal changes.** Comments, shebangs, unrelated script lines, indentation, spacing, and line endings are preserved. Only the matching `key=value` token is replaced.
-- **Updates the last active occurrence.** Options in the active `borders` call or its referenced array are edited in place. Commented options are ignored, and the last active occurrence wins when a key is repeated.
-- **Appends when missing.** A missing option is inserted into the referenced `options` array before its closing `)`, matching the indentation of the existing options, or at the end of a direct `borders` command before any trailing `&`.
-- **Quoting.** Existing single or double quotes are preserved and escaped when updated. New values are written unquoted when shell-safe and single-quoted otherwise, so values such as `gradient(...)` or comma lists with spaces remain valid shell arguments. Reads return the decoded value without surrounding quotes.
-- **Scalar values only.** Values must be a string, number, or boolean without line breaks or NUL characters. Option names must be shell identifiers.
-- **Supported scripts only.** Simple array and direct-call configurations are supported. Shell expansions, line continuations, nested commands inside the active options array, and scripts without an active `borders` command or with an unknown array are rejected rather than guessed at. Bloom reads and writes the script text without executing it.
-
 ## Adding a format
 
-Bloom knows four formats today, and new ones are welcome. If the app you love is not supported yet, open an issue or a pull request — see [Contributing](./contributing.md) and [Architecture](./architecture.md#adding-a-format-or-editor).
+Bloom knows three formats today, and new ones are welcome. If the app you love is not supported yet, open an issue or a pull request — see [Contributing](./contributing.md) and [Architecture](./architecture.md#adding-a-format-or-editor).

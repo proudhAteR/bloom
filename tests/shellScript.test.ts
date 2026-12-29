@@ -4,50 +4,50 @@ import { ShellScript } from "../models/ShellScript";
 test("finds shell calls, arrays, and quote-safe values", async () => {
     const source = `#!/bin/bash
 options=(
-\tstyle=round
-\tblacklist="Bob's App,Kitty"
+\tmode=compact
+\ttitle="Bob's App"
 )
-/usr/bin/borders "\${options[@]}" &
+/usr/bin/app "\${options[@]}" &
 `;
     const script = await ShellScript.parse(source);
 
-    const call = script.calls("borders").at(-1);
-    expect(call?.name).toBe("/usr/bin/borders");
+    const call = script.calls("app").at(-1);
+    expect(call?.name).toBe("/usr/bin/app");
     expect(call?.background).toBe(true);
     expect(call?.args[0]?.arrayReference()).toBe("options");
 
     const array = script.array("options");
     expect(array?.elements.map((element) => element.assignment())).toEqual([
-        { key: "style", value: "round", quote: "" },
-        { key: "blacklist", value: "Bob's App,Kitty", quote: '"' },
+        { key: "mode", value: "compact", quote: "" },
+        { key: "title", value: "Bob's App", quote: '"' },
     ]);
 });
 
 test("decodes static shell words and rejects dynamic expressions", async () => {
     const script = await ShellScript.parse(
-        "borders active_color=gradient\\(a,b\\) blacklist='Bob'\\''s App'\n",
+        "app active_color=gradient\\(a,b\\) title='Bob'\\''s App'\n",
     );
-    const args = script.calls("borders")[0]!.args;
+    const args = script.calls("app")[0]!.args;
     expect(args[0]?.assignment()).toEqual({
         key: "active_color",
         value: "gradient(a,b)",
         quote: "",
     });
     expect(args[1]?.assignment()).toEqual({
-        key: "blacklist",
+        key: "title",
         value: "Bob's App",
         quote: "",
     });
 
-    const dynamic = await ShellScript.parse("borders width=$(echo 5)\n");
-    expect(() => dynamic.calls("borders")[0]!.args[0]!.assignment())
+    const dynamic = await ShellScript.parse("app width=$(echo 5)\n");
+    expect(() => dynamic.calls("app")[0]!.args[0]!.assignment())
         .toThrow("Unsupported shell expression");
 });
 
 test("reads quoted whole assignments and maps offsets after multibyte text", async () => {
-    const source = "borders \"style=round\" 'width=5'\n# café 😀\nborders width=7\n";
+    const source = "app \"style=round\" 'width=5'\n# café 😀\napp width=7\n";
     const script = await ShellScript.parse(source);
-    const calls = script.calls("borders");
+    const calls = script.calls("app");
     expect(calls[0]?.args.map((arg) => arg.assignment())).toEqual([
         { key: "style", value: "round", quote: '"' },
         { key: "width", value: "5", quote: "'" },

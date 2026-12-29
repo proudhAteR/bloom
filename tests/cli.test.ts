@@ -647,56 +647,6 @@ palette = 'old' # active palette
         expect(await Bun.file(settings).text()).toBe(updated);
     });
 
-    test("applies a Borders petal without reformatting its script", async () => {
-        const bordersrc = join(cwd, "bordersrc");
-        const original = "#!/bin/bash\r\n"
-            + "# Keep this comment.\r\n"
-            + "options=(\r\n"
-            + "\tstyle=round\r\n"
-            + "\tactive_color=0xffe2e2e3\r\n"
-            + "\twidth=6.0\r\n"
-            + ")\r\n\r\n"
-            + "borders \"${options[@]}\"\r\n";
-        const petalName = `borders-${crypto.randomUUID()}`;
-        const petals = [{
-            name: petalName,
-            path: bordersrc,
-            format: "borders",
-            mappings: [
-                { from: "width", to: "width" },
-                { from: "active", to: "active_color" },
-                { from: "inactive", to: "inactive_color" },
-            ],
-        }];
-        await Bun.write(bordersrc, original);
-        await Bun.write(configPath, JSON.stringify({
-            width: 8,
-            active: "0xff112233",
-            inactive: "0xff414550",
-            petals,
-        }));
-
-        expect((await runCli(["apply"])).exitCode).toBe(0);
-        const updated = original
-            .replace("width=6.0", "width=8")
-            .replace("active_color=0xffe2e2e3", "active_color=0xff112233")
-            .replace("\twidth=8\r\n", "\twidth=8\r\n\tinactive_color=0xff414550\r\n");
-        expect(await Bun.file(bordersrc).text()).toBe(updated);
-
-        await Bun.write(configPath, JSON.stringify({
-            width: { points: 8 },
-            active: "0xff112233",
-            inactive: "0xff414550",
-            petals,
-        }));
-        const rejected = await runCli(["apply"]);
-        expect(rejected.exitCode).toBe(1);
-        expect(rejected.stderr).toContain(
-            "Cannot convert the value for Borders option 'width' to text.",
-        );
-        expect(await Bun.file(bordersrc).text()).toBe(updated);
-    });
-
     test("does not modify petals when the config is invalid", async () => {
         const settings = join(cwd, "settings.json");
         const originalSettings = '{"ui_font_family":"Original"}';

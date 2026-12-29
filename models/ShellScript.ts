@@ -33,7 +33,7 @@ export interface ShellAssignment extends ShellValue {
 /** A parsed shell command invocation. */
 export class ShellCall {
     constructor(
-        /** The static command name as written, for example `borders` or `/usr/bin/borders`. */
+        /** The static command name as written, for example `app` or `/usr/bin/app`. */
         public readonly name: string,
         /** The command word. */
         public readonly command: ShellWord,
@@ -141,7 +141,7 @@ export class ShellWord {
      * when the word is not shaped like an assignment.
      * @throws A {@link TypeError} if the value contains a dynamic shell construct.
      *
-     * @example Read a Borders-style option argument.
+     * @example Read a static key-value argument.
      * ```ts
      * const option = word.assignment();
      * // { key: "width", value: "5.0", quote: "" }
@@ -183,7 +183,7 @@ export class ShellWord {
      * @returns The referenced array name, or `undefined` when the word is not a
      * plain array expansion.
      *
-     * @example Resolve `borders "${options[@]}"`.
+     * @example Resolve `app "${options[@]}"`.
      * ```ts
      * const name = call.args[0]?.arrayReference(); // "options"
      * ```
@@ -236,11 +236,23 @@ export class ShellWord {
 }
 
 /**
- * Parses a shell script with exact source preservation and static inspection
- * helpers for integrations such as Borders.
+ * Represents a parsed Bash script and its original source text.
+ *
+ * Provides access to static commands, array declarations, shell words,
+ * and source positions without executing the script.
+ *
+ * Converts UTF-8 byte offsets to UTF-16 indices so callers can slice the
+ * original JavaScript string even when it contains multibyte characters.
  *
  * The parser is initialized once from the WASM bundled with Bloom, so it works
  * in the compiled standalone binary as well as from TypeScript source.
+ *
+ * @example Inspect a command and its arguments.
+ * ```ts
+ * const script = await ShellScript.parse("app width=6");
+ * const command = script.calls("app")[0];
+ * const option = command?.args[0]?.assignment();
+ * ```
  */
 export class ShellScript {
     /** The exact source text passed to {@link parse}. */
@@ -306,7 +318,7 @@ export class ShellScript {
      * @example Find command invocations.
      * ```ts
      * const script = await ShellScript.parse(source);
-     * const calls = script.calls("borders");
+     * const calls = script.calls("app");
      * ```
      */
     public static async parse(source: string): Promise<ShellScript> {
@@ -354,9 +366,9 @@ export class ShellScript {
      * @param name An optional command name or path basename to match.
      * @returns Matching calls; all static command calls when `name` is omitted.
      *
-     * @example Select the last `borders` invocation.
+     * @example Select the last `app` invocation.
      * ```ts
-     * const call = script.calls("borders").at(-1);
+     * const call = script.calls("app").at(-1);
      * ```
      */
     public calls(name?: string): readonly ShellCall[] {
