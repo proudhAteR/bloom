@@ -15,7 +15,8 @@ Bloom is a command-line tool for sharing settings across apps. For example, your
 1. [Install Bloom](./installation.md) on macOS or Linux with Git and Bun.
 2. Run `bloom edit` to open [your config](./configuration.md). A **petal** links one existing app file to Bloom. Petals can live in the `petals` array in `config.json` or in `~/.config/bloom/petals/<name>.json`.
 3. Run `bloom peek -q 'font.face'` to check the saved font name. This only shows the source value. It doesn’t check the app file or show a diff.
-4. When you’re ready, run `bloom apply` to update all configured petals. Reload your apps if needed.
+4. Run `bloom apply` to update the linked config files.
+5. Some apps pick up changes automatically. For others, [reload the configuration or restart the app](./how-apply-works.md#reloading-apps).
 
 Here’s one entry for the `petals` array. Use the path to your own Ghostty file.
 
@@ -52,7 +53,7 @@ See [Configuration](./configuration.md#configuration-styles) for a complete inli
 
 ## Before you apply
 
-Bloom supports [JSON, JSONC, Ghostty, and TOML](./supported-formats.md). It prepares all edits before changing any app files, then backs up and writes each file in order. A write failure can leave some files updated. [Backups](./how-apply-works.md#backups) live in temporary storage and the next run can replace them.
+Bloom supports [JSON, JSONC, Ghostty, TOML, and annotated shell files](./supported-formats.md). It prepares all edits before changing any app files, then backs up and writes each file in order. A write failure can leave some files updated. [Backups](./how-apply-works.md#backups) live in temporary storage and the next run can replace them.
 
 ## Where to next
 
@@ -61,7 +62,7 @@ Bloom supports [JSON, JSONC, Ghostty, and TOML](./supported-formats.md). It prep
 - [Dynamic paths](./dynamic-paths.md) — reuse one value across petals.
 - [How apply works](./how-apply-works.md) — staging, backups, symlinks, and failure behavior.
 - [Commands](./commands.md) — every command, flag, and output rule.
-- [Supported formats](./supported-formats.md) — JSON, Ghostty, TOML, and how Bloom picks one.
+- [Supported formats](./supported-formats.md) — how Bloom selects an editor and updates each file, including annotated shell files.
 - [Files and environment](./files-and-environment.md) — config locations and environment variables.
 - [Troubleshooting](./troubleshooting.md) — diagnose common errors.
 - [Architecture](./architecture.md) — how the CLI and editors fit together.

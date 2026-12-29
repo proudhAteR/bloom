@@ -449,6 +449,9 @@ describe("Bloom CLI", () => {
         ["settings.local.TOML", undefined, 'theme = "old"\n'],
         ["settings.jsonc", undefined, '// Keep\n{"theme":"old"}\n'],
         ["terminal.ghostty", undefined, "theme = old\n"],
+        ["theme.shell", undefined, "THEME=old # bloom:theme\n"],
+        ["config.fish", "shell", "set -g THEME old # bloom:theme\n"],
+        ["bordersrc", "shell", "theme=old # bloom:theme\n"],
         ["config", undefined, '{"theme":"old"}\n'],
         ["config", "ghostty", "theme = old\n"],
         ["settings.toml", "json", '{"theme":"old"}\n'],
@@ -467,6 +470,7 @@ describe("Bloom CLI", () => {
 
     test.each([
         ["app.conf", undefined, "Unknown extension '.conf'"],
+        ["config.fish", undefined, "Unknown extension '.fish'"],
         ["app.json", "constructor", "Unknown format 'constructor'"],
     ])("reports an unsupported editor for %s", async (filename, format, message) => {
         const path = join(cwd, filename);
@@ -1168,6 +1172,130 @@ palette = 'old' # active palette
         await expectNoWorkingCopies();
     });
 
+    test("applies Fish and Borders petals twice without executing either script", async () => {
+        const fish = join(home, ".config", "fish", "config.fish");
+        const borders = join(home, ".config", "borders", "bordersrc");
+        const petals = join(dirname(configPath), "petals");
+        const palettes = join(dirname(configPath), "palettes");
+        for (const dir of [dirname(fish), dirname(borders), petals, palettes]) {
+            await mkdir(dir, { recursive: true });
+        }
+        const originalFish = '\uFEFF# 🌿 Theme\r\nset -g fish_color_command "b4befe"  # bloom:command\r\n'
+            + "echo ran > fish-ran\nstarship init fish | source";
+        const originalBorders = [
+            "#!/bin/bash",
+            "options=(",
+            "    width=5",
+            "    active_color=0xffb4befe # bloom:active_color",
+            "    inactive_color=0x00000000 # Hide borders on inactive windows",
+            ")",
+            "echo ran > borders-ran",
+            'borders "${options[@]}"',
+            "",
+        ].join("\n");
+        await Bun.write(fish, originalFish);
+        await Bun.write(borders, originalBorders);
+        await chmod(borders, 0o755);
+        await Bun.write(configPath, JSON.stringify({ theme: { palette: "catppuccin" } }));
+        await Bun.write(join(palettes, "tokyo-night.json"), JSON.stringify({
+            fish: { command: "7aa2f7" },
+            borders: { color: "0xff7aa2f7" },
+        }));
+        await Bun.write(join(petals, "fish.json"), JSON.stringify({
+            path: "~/.config/fish/config.fish",
+            format: "shell",
+            mappings: [{ from: "active_palette.command", to: "command" }],
+        }));
+        await Bun.write(join(petals, "borders.json"), JSON.stringify({
+            path: "~/.config/borders/bordersrc",
+            format: "shell",
+            mappings: [{ from: "active_palette.color", to: "active_color" }],
+        }));
+
+        const updatedFish = originalFish.replace("b4befe", "7aa2f7");
+        const updatedBorders = originalBorders.replace("0xffb4befe", "0xff7aa2f7");
+        const fishBackup = join(root, tempName, "fish", "previous.fish");
+        const bordersBackup = join(root, tempName, "borders", "previous.shell");
+        const encoder = new TextEncoder();
+        for (const first of [true, false]) {
+            const args = first ? ["apply", "-t", "tokyo-night"] : ["apply"];
+            const result = await runCli(args, { PATH: cwd });
+            expect(result.exitCode).toBe(0);
+            expect((await Bun.file(configPath).json()).theme.palette).toBe("tokyo-night");
+            expect(await Bun.file(fish).bytes()).toEqual(encoder.encode(updatedFish));
+            expect(await Bun.file(borders).text()).toBe(updatedBorders);
+            expect((await stat(borders)).mode & 0o777).toBe(0o755);
+            expect(await Bun.file(fishBackup).bytes()).toEqual(encoder.encode(first ? originalFish : updatedFish));
+            expect(await Bun.file(bordersBackup).text()).toBe(first ? originalBorders : updatedBorders);
+            expect(await readdir(cwd)).toEqual([]);
+            await expectNoWorkingCopies();
+        }
+    });
+
+    test("stages shell edits through a symlink with a separate snapshot per petal", async () => {
+        const path = join(cwd, "config.fish");
+        const link = join(cwd, "linked.fish");
+        const original = "set -g SIZE 12 # bloom:size\nset -g BOLD false # bloom:bold\n";
+        await Bun.write(path, original);
+        await symlink(path, link);
+        await Bun.write(configPath, JSON.stringify({
+            font: { size: 14, bold: true },
+            petals: [
+                { name: "size", path: link, format: "shell", mappings: [{ from: "font.size", to: "size" }] },
+                { name: "bold", path, format: "shell", mappings: [{ from: "font.bold", to: "bold" }] },
+            ],
+        }));
+
+        const result = await runCli(["apply"]);
+        const intermediate = original.replace("12", "14");
+        expect(result.exitCode).toBe(0);
+        expect(await readlink(link)).toBe(path);
+        expect(await Bun.file(path).text()).toBe(intermediate.replace("false", "true"));
+        expect(await Bun.file(join(root, tempName, "size", "previous.fish")).text()).toBe(original);
+        expect(await Bun.file(join(root, tempName, "bold", "previous.fish")).text()).toBe(intermediate);
+        await expectNoWorkingCopies();
+    });
+
+    test.each([
+        ["COLOR=red", "blue", "Unknown shell annotation 'color'"],
+        ["A=red # bloom:color\nB=blue # bloom:color", "blue", "Duplicate shell annotation 'color'"],
+        ['COLOR="$OTHER" # bloom:color', "blue", "Unsupported shell value for 'color'"],
+        ["COLOR=red # bloom:color", "$(cmd)", "Unsupported shell value for 'color'"],
+        [new Uint8Array([0xff]), "blue", "utf-8"],
+    ] as const)("keeps all files, backups and selections when shell staging fails (case %#)", async (input, color, error) => {
+        const first = join(cwd, "app.ghostty");
+        const second = join(cwd, "bordersrc");
+        const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+        await Bun.write(first, "theme = old\n");
+        await Bun.write(second, bytes);
+        const backups = [
+            join(root, tempName, "app", "previous.ghostty"),
+            join(root, tempName, "borders", "previous.shell"),
+        ];
+        for (const backup of backups) {
+            await mkdir(dirname(backup), { recursive: true, mode: 0o700 });
+            await Bun.write(backup, "prior backup");
+        }
+        const config = JSON.stringify({
+            theme: { palette: "old" },
+            palettes: { next: { borders: { color } } },
+            petals: [
+                { name: "app", path: first, format: "ghostty", mappings: [{ from: "theme.palette", to: "theme" }] },
+                { name: "borders", path: second, format: "shell", mappings: [{ from: "active_palette.color", to: "color" }] },
+            ],
+        });
+        await Bun.write(configPath, config);
+
+        const result = await runCli(["apply", "-t", "next"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(error);
+        expect(await Bun.file(first).text()).toBe("theme = old\n");
+        expect(await Bun.file(second).bytes()).toEqual(bytes);
+        expect(await Bun.file(configPath).text()).toBe(config);
+        for (const backup of backups) expect(await Bun.file(backup).text()).toBe("prior backup");
+        await expectNoWorkingCopies();
+    });
+
     test("leaves files, prior backups and selection unchanged when staging fails", async () => {
         const first = join(cwd, "first.ghostty");
         const second = join(cwd, "second.json");
@@ -1217,12 +1345,14 @@ palette = 'old' # active palette
         await expectNoWorkingCopies();
     });
 
-    test("preserves documented partial writes when final commit fails", async () => {
+    test.each([
+        ["second.json", undefined, '{"theme":"original"}\n', "previous.json"],
+        ["config.fish", "shell", 'set -g THEME "original" # bloom:theme\n', "previous.fish"],
+    ])("keeps recovery backups when writing %s fails", async (file, format, secondOriginal, backup) => {
         if (process.getuid?.() === 0) return;
         const first = join(cwd, "first.ghostty");
-        const second = join(cwd, "second.json");
+        const second = join(cwd, file);
         const firstOriginal = "theme = original\n";
-        const secondOriginal = '{"theme":"original"}\n';
         await Bun.write(first, firstOriginal);
         await Bun.write(second, secondOriginal);
         const source = JSON.stringify({
@@ -1241,6 +1371,7 @@ palette = 'old' # active palette
                 {
                     name: "second",
                     path: second,
+                    format,
                     mappings: [{ from: "theme.active.ghostty", to: "theme" }],
                 },
             ],
@@ -1257,7 +1388,7 @@ palette = 'old' # active palette
             expect(await Bun.file(configPath).text()).toBe(source);
             expect(await Bun.file(join(root, tempName, "first", "previous.ghostty")).text())
                 .toBe(firstOriginal);
-            expect(await Bun.file(join(root, tempName, "second", "previous.json")).text())
+            expect(await Bun.file(join(root, tempName, "second", backup)).text())
                 .toBe(secondOriginal);
             await expectNoWorkingCopies();
         } finally {

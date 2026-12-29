@@ -1,6 +1,6 @@
 ---
 title: Supported formats
-description: "Choose a file format and see how Bloom updates JSON, JSONC, Ghostty, and TOML settings."
+description: "Choose a file format and see how Bloom updates JSON, JSONC, Ghostty, TOML, and annotated shell files."
 order: 8
 group: Reference
 ---
@@ -14,6 +14,7 @@ Each example below is one petal entry. It can live in your [`petals` array](./co
 | `json` | `.json`, `.jsonc` | JSON and JSON with comments |
 | `ghostty` | `.ghostty` | Ghostty's `key = value` config |
 | `toml` | `.toml` | TOML files with comments |
+| `shell` | `.shell` | Existing literals marked with `# bloom:key` |
 
 ## How Bloom picks a format
 
@@ -22,7 +23,7 @@ Each example below is one petal entry. It can live in your [`petals` array](./co
 - Extensionless paths default to JSON, so keep `"format": "ghostty"` for an older file named `~/.config/ghostty/config`. A file named `config.ghostty` works with or without that explicit format.
 - A non-empty `format` always wins over the extension. For example, a `.json` path with `"format": "toml"` is parsed and edited as TOML.
 - For other extensions, such as `.conf`, set `format` explicitly. Otherwise `bloom apply` fails with `Unknown extension '.conf' for petal '<name>'. Set its format explicitly.`
-- Format names are case-sensitive and must be one of `json`, `ghostty`, or `toml`.
+- Format names are case-sensitive and must be one of `json`, `ghostty`, `toml`, or `shell`.
 
 The destination file must already exist. Bloom reads it, parses it, and edits it in place; it does not generate app config files.
 
@@ -97,6 +98,56 @@ With `theme.palette` set to `catppuccin_mocha`, this mapping selects the corresp
 - **Value types.** Strings, numbers, booleans, arrays, and nested tables map cleanly to TOML. Dates already present in the TOML file are preserved.
 - **Repeated applies are stable.** Because the patch is generated from the captured source snapshot, applying the same value again does not keep changing the file.
 
+## Shell
+
+Use `"format": "shell"` to update individual values in an existing UTF-8 shell file. Add a trailing `# bloom:key` comment to each setting you want Bloom to manage. Bloom reads the file as text and never executes it. Only the `.shell` extension selects this editor automatically.
+
+### Map a font setting
+
+Suppose a script reads its settings from `~/.config/example/theme.sh`. Mark the font family and size in that file. Leave other settings unmarked.
+
+```sh
+FONT_FAMILY="Mono"  # bloom:family
+FONT_SIZE=12        # bloom:size
+LINE_HEIGHT=1.2
+```
+
+Add this petal to the `petals` array in your Bloom config. Each `from` selects a value in Bloom. Each `to` matches the key after `# bloom:` in the destination.
+
+```json
+{
+    "name": "example",
+    "path": "~/.config/example/theme.sh",
+    "format": "shell",
+    "mappings": [
+        { "from": "font.face", "to": "family" },
+        { "from": "font.size", "to": "size" }
+    ]
+}
+```
+
+With `font.face` set to `"Example Mono"` and `font.size` set to `14`, running `bloom apply` gives you the following file.
+
+```sh
+FONT_FAMILY="Example Mono"  # bloom:family
+FONT_SIZE=14        # bloom:size
+LINE_HEIGHT=1.2
+```
+
+Bloom keeps the quotes, spacing, markers and line endings. The unmarked `LINE_HEIGHT` stays untouched. You can apply another font later using the same markers.
+
+### Supported lines
+
+| Form | Example |
+| --- | --- |
+| Assignment with no spaces around `=` | `SIZE=12  # bloom:size` |
+| `set` with optional short flags | `set -g SIZE 12  # bloom:size` |
+| Dollar-prefixed assignment | `$Size = 12  # bloom:size` |
+
+- Put a space or tab before the marker and keep it at the end of the line. Keys are case-sensitive and may contain ASCII letters, digits, underscores, dots and hyphens. Dots are literal. A missing target or duplicate key stops the apply before Bloom writes any destination.
+- Map a string, finite number or boolean. Unquoted values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Only decimal numbers can be unquoted in dollar-prefixed assignments. Use matching single or double quotes for text containing spaces or `#`, or for an empty string.
+- Mark only standalone settings with a single literal value. Bloom checks one line at a time. It cannot detect surrounding multiline strings, continued commands or here-documents. Expansions, command substitutions and values requiring escaping are unsupported.
+
 ## Adding a format
 
-Bloom knows three formats today, and new ones are welcome. If the app you love is not supported yet, open an issue or a pull request — see [Contributing](./contributing.md) and [Architecture](./architecture.md#adding-a-format-or-editor).
+New formats are welcome. To propose one, open an issue or a pull request. See [Contributing](./contributing.md) and [Architecture](./architecture.md#adding-a-format-or-editor).

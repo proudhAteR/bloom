@@ -106,7 +106,7 @@ Current format-specific behavior:
 | --- | --- | --- |
 | `JsonContent` | `dot-prop` paths over parsed JSON; remembers mutations | `jsonc-parser` edits the snapshot using the detected indentation and line endings |
 | `GhosttyContent` | Parsed line objects; looks up/updates the last active assignment | Rebuilds text from original line strings plus replacements/appends; preserves comments and endings |
-| `ShellContent` (internal) | Looks up existing literals by unique annotation key | Joins the edited lines with their original endings and optional UTF-8 byte order mark |
+| `ShellContent` | Looks up existing literals by unique annotation key | Joins the edited lines with their original endings and optional UTF-8 byte order mark |
 | `TomlContent` | `dot-prop` paths over parsed tables; rejects `null` recursively | `@decimalturn/toml-patch` patch of the original text, preserving comments |
 
 ## Inline annotations
@@ -118,12 +118,12 @@ The subclass splits the source into a literal and its surrounding text. It passe
 `ShellAnnotation` calls `findMarker(line, "#")` and keeps its assignment and literal patterns in the shell model. Its `ShellAnnotationParts` extends `AnnotationParts` with the pattern for the selected literal. Other formats can implement validation without regular expressions.
 
 ```ts
-const line = 'set -g fish_color_command "89b4fa"  # bloom:blue';
-const color = ShellAnnotation.parse(line);
+const line = 'FONT_FAMILY="Mono"  # bloom:family';
+const font = ShellAnnotation.parse(line);
 
-color?.key;              // "blue"
-color?.value;            // "89b4fa"
-color?.render("7aa2f7"); // 'set -g fish_color_command "7aa2f7"  # bloom:blue'
+font?.key;                    // "family"
+font?.value;                  // "Mono"
+font?.render("Example Mono"); // 'FONT_FAMILY="Example Mono"  # bloom:family'
 ```
 
 Pass one line without its ending to `parse()`. When working with a file, use `SourceLines.split()` and pass each line's `text`. Keep its `ending` for `SourceLines.join()`. Quotes, indentation, spacing and the marker stay in place across repeated edits.
@@ -134,11 +134,11 @@ A marker starts with a space or tab followed by `# bloom:key` at the end of the 
 
 | Example | Supported form |
 | --- | --- |
-| `width=6  # bloom:width` | A single assignment with no spaces around `=`. A space after `=` can put the next word in command position. |
-| `set -gx EDITOR "zed"  # bloom:editor` | `set` with optional short flags, a variable name and one literal. |
-| `$Font = 'Geist Mono'  # bloom:font` | A dollar-prefixed variable with optional spacing around `=`. Quote text here because bare words can invoke commands. Only decimal numbers may be unquoted. |
+| `FONT_SIZE=12  # bloom:size` | A single assignment with no spaces around `=`. A space after `=` can put the next word in command position. |
+| `set -g FONT_SIZE 12  # bloom:size` | `set` with optional short flags, a variable name and one literal. |
+| `$FontSize = 12  # bloom:size` | A dollar-prefixed variable with optional spacing around `=`. Quote text here because bare words can invoke commands. Only decimal numbers may be unquoted. |
 
-The same check applies to the original literal and each replacement. Bare values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Matching single or double quotes also allow spaces, `#` and the empty string. For example, use `COLOR="#89b4fa" # bloom:blue` for a hex color with a leading hash.
+The same check applies to the original literal and each replacement. Bare values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Matching single or double quotes also allow spaces, `#` and the empty string. For example, use `COLOR="#123456" # bloom:accent` for a hex color with a leading hash.
 
 A valid marker on an unsupported expression throws a `TypeError`. Examples include variable expansions, command substitutions, escaped quotes, multiple values and a second marker. Bloom never executes the script or checks for installed programs.
 
@@ -146,12 +146,12 @@ The model examines one line at a time. It cannot detect a surrounding here-docum
 
 ### Editing an annotated shell file
 
-`ShellEditor` is available to TypeScript callers. The CLI does not yet register `shell` in `PetalBatch`. For a Fish file containing the `# bloom:blue` line above, you can preview an edit in a temporary working copy.
+`PetalBatch` selects `ShellEditor` for [shell petals](./supported-formats.md#shell). Shell files use the same staging, backup and cleanup flow as other formats. If `theme.sh` contains the `# bloom:family` line above, you can preview an edit in a temporary working copy.
 
 ```ts
-const content = await new ShellEditor().clone("config.fish");
+const content = await new ShellEditor().clone("theme.sh");
 try {
-    content.set("blue", "7aa2f7");
+    content.set("family", "Example Mono");
     await content.apply(content.tmp);
     console.log(await Bun.file(content.tmp).text());
 } finally {

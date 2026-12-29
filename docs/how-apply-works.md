@@ -20,6 +20,12 @@ Bloom prepares every edit on a temporary copy. Once preparation succeeds, it wri
 6. **Save overrides.** Only after every petal has committed does Bloom write the overridden config values back to `~/.config/bloom/config.json`. Only the original clone is persisted; computed `theme.active` values and external palette or petal entries are never written into the config.
 7. **Clean up.** Temporary working copies are deleted, whether the run succeeded or failed. Backups stay behind.
 
+## Reloading apps
+
+`bloom apply` updates config files on disk. Each app decides when to read those changes. Apps that watch their config files may update immediately. If an app still shows the old settings, use its reload command or restart it. For settings loaded when a shell starts, open a new shell session.
+
+If the file already contains the expected value, you don’t need to run `bloom apply` again. Another run can replace the [backup](#backups) from your last edit.
+
 ## Backups
 
 Before a petal's destination is overwritten, its previous bytes are saved to a backup under the system temp directory:
@@ -28,7 +34,7 @@ Before a petal's destination is overwritten, its previous bytes are saved to a b
 <system temp>/bloom-<uid>/<petal-name>/previous.<extension>
 ```
 
-On Linux that is usually `/tmp/bloom-<uid>/<petal-name>/previous.<extension>`; on macOS it is under `$TMPDIR/bloom-<uid>/...`. Bloom keeps the extension from the configured path. For example, `starship.toml` becomes `previous.toml` and `settings.jsonc` becomes `previous.jsonc`. An extensionless file uses the editor format, so Ghostty’s `config` becomes `previous.ghostty`.
+On Linux that is usually `/tmp/bloom-<uid>/<petal-name>/previous.<extension>`. On macOS it is under `$TMPDIR/bloom-<uid>/...`. Bloom keeps the extension from the configured path. For example, `theme.sh` becomes `previous.sh` and `settings.jsonc` becomes `previous.jsonc`. An extensionless file uses the editor format. A file named `theme` with `"format": "shell"` gets the backup name `previous.shell`.
 
 - The backup folder is derived from the petal's `name`. Bloom trims the name and replaces characters outside `A–Z`, `a–z`, `0–9`, `.`, `_`, and `-` with `-`.
 - Each time Bloom commits a petal, it replaces that petal’s backup with the snapshot it used for that edit.
@@ -64,6 +70,7 @@ In other words, preparation is all-or-nothing, but the final commit is not trans
 ## What Bloom does not do
 
 - It does not create app config files that do not exist.
+- It does not run annotated shell files or check for installed commands.
 - It does not expand Ghostty's `config-file` includes or edit the files they point to; only the configured petal path is edited.
 - It does not merge external edits made to an app config while `bloom apply` is running; it writes from the snapshot read during staging.
 - It does not automatically restore backups. They are there for you to inspect or copy back by hand.

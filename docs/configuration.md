@@ -212,10 +212,12 @@ Each entry in `petals` links one app config file. Petals can stay inline in `con
 | --- | --- |
 | `name` | A label for the app, like `ghostty` or `starship`. Also names the backup folder, so keep names unique. Required inline; external petal files get it from the filename (if included, it must match). |
 | `path` | The config file Bloom should edit. Use `~/` to start in your home directory. |
-| `format` | Optional. One of `json`, `ghostty`, or `toml`. When omitted or empty, Bloom guesses from the extension of `path`. |
+| `format` | Optional. One of `json`, `ghostty`, `toml`, or `shell`. When omitted or empty, Bloom guesses from the extension of `path`. |
 | `mappings` | A non-empty list of `{ "from", "to" }` pairs: the value to read from Bloom's config and the field or key to write in the app's file. |
 
 The destination file must already exist. Use an absolute path or a path starting with `~/` so the result doesn’t depend on which directory you run Bloom from.
+
+For [annotated shell files](./supported-formats.md#shell), set `"format": "shell"` and use the marker key as `to`. For example, `"to": "size"` updates the value in `FONT_SIZE=12  # bloom:size`.
 
 ### Multiple petals in one config file
 

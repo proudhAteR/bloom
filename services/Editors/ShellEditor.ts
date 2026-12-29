@@ -9,9 +9,9 @@ import { FileEditor } from "./FileEditor";
  *
  * @example Edit a temporary copy and release it after use.
  * ```ts
- * const content = await new ShellEditor().clone("config.fish");
+ * const content = await new ShellEditor().clone("theme.sh");
  * try {
- *     content.set("blue", "7aa2f7");
+ *     content.set("family", "Example Mono");
  *     await content.apply(content.tmp);
  * } finally {
  *     await content.cleanup();

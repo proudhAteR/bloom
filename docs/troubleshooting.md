@@ -15,7 +15,10 @@ Run `command -v bloom`. If it prints nothing or points to an old copy, check the
 
 ### Apply succeeds but nothing changes
 
-Run `bloom peek -p`. Bloom skips the empty starter petal. [Link an existing file](./configuration.md#petals), make sure its mappings read the settings you changed, and reload the app if needed.
+Run `bloom peek -p` to find the petal’s destination path, then check the setting in that file.
+
+- **The file has the new value.** [Reload the app’s configuration](./how-apply-works.md#reloading-apps) or restart the app. For shell startup settings, open a new session.
+- **The file still has the old value.** Check that the petal points to the file the app uses and that its mappings read the settings you changed. Bloom skips the empty starter petal, so [link an existing file](./configuration.md#petals) if you haven’t already.
 
 ### I can’t open an invalid config
 
@@ -64,7 +67,7 @@ Fix the petal file’s syntax or required fields. The filename stem supplies the
 
 ### `Unknown format '<format>' for petal '<name>'.`
 
-The petal's `format` is not one of `json`, `ghostty`, or `toml`. Check the spelling, or remove `format` to infer it from the file extension. See [Supported formats](./supported-formats.md).
+Check the spelling and capitalization of `format`. Valid names are `json`, `ghostty`, `toml` and `shell`. See [Supported formats](./supported-formats.md).
 
 ### `Unknown extension '.<ext>' for petal '<name>'. Set its format explicitly.`
 
@@ -156,6 +159,14 @@ Ghostty values must be a string, number, or boolean. Objects, arrays, and `null`
 ### `Ghostty setting '<key>' requires a single-line string without surrounding whitespace.` / `Invalid Ghostty setting key '<key>'.`
 
 Ghostty values are written as single-line text with no leading or trailing whitespace. Keys cannot be empty, contain `=`, line breaks, or surrounding whitespace, or start with `#`.
+
+### Unknown or duplicate shell annotation
+
+Match `to` to exactly one trailing marker in the destination. For example, `"to": "size"` matches `FONT_SIZE=12  # bloom:size`. Check the capitalization and spacing. Full-line comments are ignored. Every marker key must be unique in the file, even in separate conditional blocks.
+
+### Unsupported shell annotation or value
+
+Use a single supported literal, such as `COLOR=blue # bloom:color` or `set -g COLOR "blue" # bloom:color`. Check both the existing literal and the replacement. If a value contains spaces or a leading hash, quote the existing literal in the file. Bloom keeps those quotes. Expressions, substitutions, objects, arrays and `null` cannot be mapped. See [Shell](./supported-formats.md#shell).
 
 ### Invalid JSON, JSONC, or TOML syntax
 
