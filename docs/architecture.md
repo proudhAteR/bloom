@@ -27,13 +27,19 @@ models/
     GhosttyContent.ts       Line-preserving Ghostty document model
     TomlContent.ts          TOML document model
   SourceLines.ts            Exact text and line-ending splitting/joining
-  ShellScript.ts            sh-syntax shell parsing, static words, calls, and arrays
+  Shell/
+    ShellScript.ts          Original Bash source and declaration lookups
+    ShellCommand.ts         Command identification and arguments
+    ShellArray.ts           Indexed array declarations and elements
+    ShellWord.ts            Source spans, decoded values and quoting
 services/
   PaletteLoader.ts          Optional external palette file loader
   PaletteResolver.ts        Builds combined palettes and computed theme.active
   PetalLoader.ts            Optional external petal file loader
   PetalResolver.ts          Combines inline and external petals with duplicate checks
   PetalBatch.ts             Stage, commit, and clean up a multi-petal apply
+  Parsers/
+    ShellParser.ts          Bash syntax validation and conversion into Shell models
   Editors/
     FileEditor.ts           Abstract base that parses and clones files
     JsonEditor.ts           Bun.JSONC parser -> JsonContent
@@ -92,7 +98,6 @@ Bloom separates **what a file contains** from **how it is read and cloned**:
 
 - **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `read()`, `set()`, `apply()`, `cleanup()`, and `backup()`. Subclasses implement format-specific parsing results, field updates, and serialization while preserving comments and formatting as far as the format allows.
 - **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements the shared `clone()` flow: ask the subclass to parse the source into content; only after parsing succeeds, write the exact snapshot bytes to the temporary working file. Concrete editors (`JsonEditor`, `GhosttyEditor`, `TomlEditor`) only implement `parse()`.
-- **`ShellScript`** (`models/ShellScript.ts`) wraps the `sh-syntax` Bash parser and exposes static commands, array declarations, shell words, and source positions. It preserves the original source text and inspects scripts without executing them.
 - **`SourceLines`** (`models/SourceLines.ts`) splits and rejoins source text while preserving original line endings.
 - **`PetalBatch`** owns editor selection and the stage/commit lifecycle.
 - **`PaletteLoader`**, **`PaletteResolver`**, **`PetalLoader`**, **`PetalResolver`**, and **`EffectiveConfig`** load optional palette and petal files, validate and combine them with the persisted config, and expose read-only path lookups with active-palette diagnostics.
@@ -104,6 +109,29 @@ Current format-specific behavior:
 | `JsonContent` | `dot-prop` paths over parsed JSON; remembers mutations | `jsonc-parser` edits the snapshot using the detected indentation and line endings |
 | `GhosttyContent` | Parsed line objects; looks up/updates the last active assignment | Rebuilds text from original line strings plus replacements/appends; preserves comments and endings |
 | `TomlContent` | `dot-prop` paths over parsed tables; rejects `null` recursively | `@decimalturn/toml-patch` patch of the original text, preserving comments |
+
+## Shell inspection
+
+Shell inspection is internal. Bloom does not yet register a `shell` petal format.
+
+`ShellParser` is the only service that imports `unbash`. It reads Bash source without running it. The parser checks the whole syntax tree for reported errors, including nested scripts and incomplete here-documents. It then collects only top-level commands and ordinary array declarations. Commands inside functions, conditionals, pipelines, subshells and command substitutions stay out of the results.
+
+```ts
+const script = new ShellParser().parse('options=(width=6)\n~/.bun/bin/app "${options[@]}"');
+const option = script.arrays("options")[0]?.at(0)?.assignment();
+const command = script.commands("app")[0];
+
+option?.value;       // "6"
+command?.executable; // "~/.bun/bin/app"
+command?.args[0]?.isStatic; // false, the array reference requires expansion
+```
+
+- **`ShellScript`** retains the original source. Its `commands()` and `arrays()` methods return all supported matches in source order, including duplicates.
+- **`ShellCommand`** keeps the executable word, decoded path, basename, arguments and background flag. A basename matches across directories. An explicit path must match exactly. No lookup uses `PATH` or requires an installed app. The parser skips dynamic executables such as `$HOME/bin/app`.
+- **`ShellArray`** exposes elements in source order. Explicit indices, appends, background assignments and declaration builtins can conflict with an ordinary declaration. Check `script.hasUnsupportedAssignment(name)` before treating a single match as unambiguous.
+- **`ShellWord`** keeps the original spelling, quote style and decoded value for supported single-line literals. The `wholeQuoted` flag distinguishes `"width=6"` from `width="6"`. Dynamic and multiline words retain their source span but have no static value. Calling `assignment()` on one throws a `TypeError`.
+
+The parser normalizes CRLF in a temporary string because `unbash` treats carriage returns as word content. It maps offsets back to the original UTF-16 positions so `script.source.slice(word.start, word.end)` always yields `word.raw`, even with mixed line endings and emoji. LF-only scripts use the parser's offsets directly.
 
 ## Adding a format or editor
 
@@ -130,7 +158,10 @@ bun test
 - `tests/paletteFiles.test.ts` covers optional external palette directories: missing/empty directories, deterministic loading, comment/trailing-comma policy, ignored entries, mixed/duplicate sources, malformed files, and filesystem errors.
 - `tests/petalFiles.test.ts` covers optional external petal directories: filename-derived names, missing/empty directories, deterministic loading, mixed/duplicate sources, validation, and filesystem errors.
 - `tests/ghostty.test.ts` covers the Ghostty line parser and content updates (comments, repeated keys, empty values, line endings).
-- `tests/shellScript.test.ts` covers the reusable shell layer: command and array lookups, static word decoding, quoting, dynamic-expression rejection, byte-to-UTF-16 offsets, and line metadata.
+- `tests/shellParser.test.ts` covers syntax errors, top-level discovery, dynamic expressions, Unicode, mixed line endings and source spans.
+- `tests/shellScript.test.ts` covers command and array lookups, duplicate arrays and unsupported assignments.
+- `tests/shellCommand.test.ts` covers command names, executable paths, background invocations and dynamic executable words.
+- `tests/shellWord.test.ts` covers decoding, assignment keys, quote placement, escaping and offsets after multibyte text.
 - `tests/services/Editors/JsonEditor.test.ts` covers file utilities and `JsonContent`/`JsonEditor` behavior: JSONC comments, nested and array paths, invalid indexes, non-container traversal, snapshot isolation, backups, and cleanup.
 
 There is no lint or format script configured. Match the existing four-space indentation, double quotes, and JSDoc style in the surrounding files.

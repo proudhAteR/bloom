@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { ShellScript } from "../models/ShellScript";
+import { ShellParser } from "../services/Parsers/ShellParser";
 
-test("finds shell calls, arrays, and quote-safe values", async () => {
+const parser = new ShellParser();
+
+test("finds shell commands, arrays, and quote-safe values", () => {
     const source = `#!/bin/bash
 options=(
 \tmode=compact
@@ -9,66 +11,46 @@ options=(
 )
 /usr/bin/app "\${options[@]}" &
 `;
-    const script = await ShellScript.parse(source);
+    const script = parser.parse(source);
 
-    const call = script.calls("app").at(-1);
-    expect(call?.name).toBe("/usr/bin/app");
+    const call = script.commands("app").at(-1);
+    expect(call?.executable).toBe("/usr/bin/app");
     expect(call?.background).toBe(true);
-    expect(call?.args[0]?.arrayReference()).toBe("options");
+    expect(call?.args[0]?.isStatic).toBe(false);
 
-    const array = script.array("options");
+    const array = script.arrays("options")[0];
     expect(array?.elements.map((element) => element.assignment())).toEqual([
         { key: "mode", value: "compact", quote: "" },
         { key: "title", value: "Bob's App", quote: '"' },
     ]);
 });
 
-test("decodes static shell words and rejects dynamic expressions", async () => {
-    const script = await ShellScript.parse(
-        "app active_color=gradient\\(a,b\\) title='Bob'\\''s App'\n",
-    );
-    const args = script.calls("app")[0]!.args;
-    expect(args[0]?.assignment()).toEqual({
-        key: "active_color",
-        value: "gradient(a,b)",
-        quote: "",
-    });
-    expect(args[1]?.assignment()).toEqual({
-        key: "title",
-        value: "Bob's App",
-        quote: "",
-    });
+test("retains repeated declarations and empty arrays in source order", () => {
+    const script = parser.parse("opts=(one two)\nother=()\nopts=(three)\n");
 
-    const dynamic = await ShellScript.parse("app width=$(echo 5)\n");
-    expect(() => dynamic.calls("app")[0]!.args[0]!.assignment())
-        .toThrow("Unsupported shell expression");
+    expect(script.arrays().map(array => array.name)).toEqual(["opts", "other", "opts"]);
+    expect(script.arrays("opts").map(array => array.at(0)?.raw)).toEqual(["one", "three"]);
+    expect(script.arrays("opts")[0]?.at(1)?.raw).toBe("two");
+    expect(script.arrays("other")[0]?.at(0)).toBeUndefined();
+    expect(script.arrays("missing")).toEqual([]);
+    expect(script.hasUnsupportedAssignment("opts")).toBe(false);
 });
 
-test("reads quoted whole assignments and maps offsets after multibyte text", async () => {
-    const source = "app \"style=round\" 'width=5'\n# café 😀\napp width=7\n";
-    const script = await ShellScript.parse(source);
-    const calls = script.calls("app");
-    expect(calls[0]?.args.map((arg) => arg.assignment())).toEqual([
-        { key: "style", value: "round", quote: '"' },
-        { key: "width", value: "5", quote: "'" },
-    ]);
+test.each([
+    "opts=([4]=blue)",
+    "opts=([4]+=blue)",
+    "opts[3]=blue",
+    "opts+=(blue)",
+    "opts=(blue) &",
+    "declare -A opts=([key]=blue)",
+    "declare -A opts",
+    "typeset -A opts",
+])("flags unsupported writes without hiding ordinary arrays: %s", write => {
+    const script = parser.parse(`opts=(red)\n${write}\nother=(green)\n`);
 
-    const updated = calls[1]!.args[0]!;
-    expect(updated.raw).toBe("width=7");
-    expect(updated.start).toBe(source.indexOf("width=7"));
-    expect(updated.end).toBe(updated.start + updated.raw.length);
-});
-
-test("quotes values and reports indentation and line endings", async () => {
-    expect(ShellScript.quote("5.0")).toBe("5.0");
-    expect(ShellScript.quote("gradient(a,b)")).toBe("'gradient(a,b)'");
-    expect(ShellScript.quote("Bob's App", "'")).toBe("'Bob'\\''s App'");
-    expect(ShellScript.quote('a"b$c', '"')).toBe('"a\\"b\\$c"');
-    expect(() => ShellScript.quote("two\nlines")).toThrow("line breaks");
-
-    const script = await ShellScript.parse("options=(\r\n\twidth=5\r\n)\r\n");
-    const close = script.array("options")!.close;
-    expect(script.lineStart(close)).toBe(21);
-    expect(script.indentationAt(12)).toBe("\t");
-    expect(script.lineEndingBefore(21)).toBe("\r\n");
+    expect(script.arrays("opts")).toHaveLength(1);
+    expect(script.arrays("opts")[0]?.at(0)?.raw).toBe("red");
+    expect(script.hasUnsupportedAssignment("opts")).toBe(true);
+    expect(script.hasUnsupportedAssignment("other")).toBe(false);
+    expect(script.arrays("other")[0]?.at(0)?.raw).toBe("green");
 });
