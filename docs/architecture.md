@@ -18,6 +18,7 @@ cli/
 config/
   base.json                 Starter config bundled into the binary
 models/
+  BloomAnnotation.ts        Shared literal rendering and validation contract
   BloomConfig.ts            Config, petal, mapping, and format types
   EffectiveConfig.ts        Read-only effective config view, petal-scoped active_palette macro, and active-palette diagnostics
   Palette.ts                Palette definitions and loaded palette file types
@@ -28,20 +29,13 @@ models/
     TomlContent.ts          TOML document model
   SourceLines.ts            Exact text and line-ending splitting/joining
   Shell/
-    ShellScript.ts          Declaration lookups and source-preserving rendering
-    ShellTarget.ts          Pending whole-word or named option edit
-    ShellVariable.ts        Editable right-hand side of a standalone assignment
-    ShellCommand.ts         Command identification and arguments
-    ShellArray.ts           Indexed array declarations and elements
-    ShellWord.ts            Source spans, decoded values and quoting
+    ShellAnnotation.ts      Inline shell markers and literal validation
 services/
   PaletteLoader.ts          Optional external palette file loader
   PaletteResolver.ts        Builds combined palettes and computed theme.active
   PetalLoader.ts            Optional external petal file loader
   PetalResolver.ts          Combines inline and external petals with duplicate checks
   PetalBatch.ts             Stage, commit, and clean up a multi-petal apply
-  Parsers/
-    ShellParser.ts          Bash syntax validation and conversion into Shell models
   Editors/
     FileEditor.ts           Abstract base that parses and clones files
     JsonEditor.ts           Bun.JSONC parser -> JsonContent
@@ -112,56 +106,40 @@ Current format-specific behavior:
 | `GhosttyContent` | Parsed line objects; looks up/updates the last active assignment | Rebuilds text from original line strings plus replacements/appends; preserves comments and endings |
 | `TomlContent` | `dot-prop` paths over parsed tables; rejects `null` recursively | `@decimalturn/toml-patch` patch of the original text, preserving comments |
 
-## Shell inspection
+## Inline annotations
 
-Shell inspection and editing are internal. Bloom does not yet register a `shell` petal format.
+`BloomAnnotation` recognizes the shared `bloom:key` convention. A subclass calls `findMarker(line, comment)` with its line comment delimiter. The helper returns the key, the source before the marker and the exact marker text including whitespace. It ignores full-line comments.
 
-`ShellParser` is the only service that imports `unbash`. It reads Bash source without running it. The parser checks the whole syntax tree for reported errors, including nested scripts and incomplete here-documents. It then collects top-level commands, standalone variable assignments and ordinary array declarations. Commands inside functions, conditionals, pipelines, subshells and command substitutions stay out of the results.
+The subclass splits the source into a literal and its surrounding text. It passes these to the base constructor as an `AnnotationParts` object with named fields for `key`, `value`, `prefix` and `suffix`. Calling `render(value)` runs the subclass's `validate()` method and returns a new line. The original annotation stays unchanged.
 
-```ts
-const script = new ShellParser().parse('options=(width=6)\n~/.bun/bin/app "${options[@]}"');
-const option = script.arrays("options")[0]?.at(0)?.assignment();
-const command = script.commands("app")[0];
-
-option?.value;       // "6"
-command?.executable; // "~/.bun/bin/app"
-command?.args[0]?.isStatic; // false, the array reference requires expansion
-```
-
-- **`ShellScript`** retains the original source. Its `commands()` and `arrays()` methods return all supported matches in source order, including duplicates.
-- **`ShellCommand`** keeps the executable word, decoded path, basename, arguments and background flag. A basename matches across directories. An explicit path must match exactly. No lookup uses `PATH` or requires an installed app. The parser skips dynamic executables such as `$HOME/bin/app`.
-- **`ShellArray`** exposes elements in source order. Explicit indices, appends, background assignments and declaration builtins can conflict with an ordinary declaration. Check `script.hasUnsupportedAssignment(name)` before treating a single match as unambiguous.
-- **`ShellWord`** keeps the original spelling, quote style and decoded value for supported single-line literals. The `wholeQuoted` flag distinguishes `"width=6"` from `width="6"`. Dynamic and multiline words retain their source span but have no static value. Calling `assignment()` on one throws a `TypeError`.
-
-The parser normalizes CRLF in a temporary string because `unbash` treats carriage returns as word content. It maps offsets back to the original UTF-16 positions so `script.source.slice(word.start, word.end)` always yields `word.raw`, even with mixed line endings and emoji. LF-only scripts use the parser's offsets directly.
-
-### Editing Shell values in memory
-
-Use the singular lookups `variable()`, `array()` and `command()` to select an existing target. A missing name returns `undefined`. An ambiguous match throws a `TypeError`. Variables and arrays share a namespace, so a name assigned both ways is ambiguous.
+`ShellAnnotation` calls `findMarker(line, "#")` and keeps its assignment and literal patterns in the shell model. Its `ShellAnnotationParts` extends `AnnotationParts` with the pattern for the selected literal. Other formats can implement validation without regular expressions. Shell annotations work in memory only. Bloom does not yet register a `shell` petal format.
 
 ```ts
-const script = new ShellParser().parse([
-    'FONT="Mono" # default',
-    "colors=(red blue)",
-    "options=(width=6)",
-    "app height=40 &",
-].join("\n"));
+const line = 'set -g fish_color_command "89b4fa"  # bloom:blue';
+const color = ShellAnnotation.parse(line);
 
-script.variable("FONT")?.set("Geist Mono");
-script.array("colors")?.element(0)?.set("green");
-script.array("options")?.assignment("width")?.set("8");
-script.command("app")?.assignment("height")?.set("45");
-
-script.variable("FONT")?.read(); // "Geist Mono"
-const updated = script.render();
+color?.key;              // "blue"
+color?.value;            // "89b4fa"
+color?.render("7aa2f7"); // 'set -g fish_color_command "7aa2f7"  # bloom:blue'
 ```
 
-The first line of `updated` is `FONT="Geist Mono" # default`. The original text remains available through `script.source`. Neither parsing nor rendering writes to disk or runs the script.
+Pass one line without its ending to `parse()`. When working with a file, use `SourceLines.split()` and pass each line's `text`. Keep its `ending` for `SourceLines.join()`. Quotes, indentation, spacing and the marker stay in place across repeated edits.
 
-- **Variables.** `ShellVariable` extends `ShellTarget` and covers only the value after the equals sign. Empty assignments such as `FONT=` are editable. Command-local assignments such as `FONT=Mono app` are skipped. Declaration builtins such as `export FONT=Mono`, dynamic values and unquoted home-directory expansions are unsupported.
-- **Options and elements.** `assignment(key)` requires a unique key and static words throughout the argument or element list. An expansion could introduce a duplicate key at runtime. `element(index)` selects one word by its original zero-based source position. A named option and its array index may be read together, but conflicting writes to the same word throw before replacing the pending edit.
-- **Pending values.** Read a target with `read()` to see its latest value. Parsed words retain their original text. `set()` accepts single-line strings without NUL characters. Setting the original value cancels the edit and restores the exact spelling, including escapes.
-- **Rendering.** `ShellScript.render()` checks for overlapping ranges and replaces words from right to left, so a longer replacement cannot shift a remaining edit. The encoder preserves whole-word and value-only quotes and quotes unsafe unquoted replacements.
+### Shell marker and literal rules
+
+A marker starts with a space or tab followed by `# bloom:key` at the end of the line. Keys accept ASCII letters, digits, underscores, dots and hyphens. A dot is part of the key. Trailing spaces and tabs are preserved. Blank lines, full-line comments and lines without a valid trailing marker return `undefined`.
+
+| Example | Supported form |
+| --- | --- |
+| `width=6  # bloom:width` | A single assignment with no spaces around `=`. A space after `=` can put the next word in command position. |
+| `set -gx EDITOR "zed"  # bloom:editor` | `set` with optional short flags, a variable name and one literal. |
+| `$Font = 'Geist Mono'  # bloom:font` | A dollar-prefixed variable with optional spacing around `=`. Quote text here because bare words can invoke commands. Only decimal numbers may be unquoted. |
+
+The same check applies to the original literal and each replacement. Bare values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Matching single or double quotes also allow spaces, `#` and the empty string. For example, use `COLOR="#89b4fa" # bloom:blue` for a hex color with a leading hash.
+
+A valid marker on an unsupported expression throws a `TypeError`. Examples include variable expansions, command substitutions, escaped quotes, multiple values and a second marker. Bloom never executes the script or checks for installed programs.
+
+The model examines one line at a time. It cannot detect a surrounding here-document, multiline string or continued command. Place markers only on standalone settings whose values are data. The model does not validate the whole script or determine how a program will interpret a value later.
 
 ## Adding a format or editor
 
@@ -188,12 +166,8 @@ bun test
 - `tests/paletteFiles.test.ts` covers optional external palette directories: missing/empty directories, deterministic loading, comment/trailing-comma policy, ignored entries, mixed/duplicate sources, malformed files, and filesystem errors.
 - `tests/petalFiles.test.ts` covers optional external petal directories: filename-derived names, missing/empty directories, deterministic loading, mixed/duplicate sources, validation, and filesystem errors.
 - `tests/ghostty.test.ts` covers the Ghostty line parser and content updates (comments, repeated keys, empty values, line endings).
-- `tests/shellParser.test.ts` covers syntax errors, top-level discovery, dynamic expressions, Unicode, mixed line endings and source spans.
-- `tests/shellScript.test.ts` covers declaration lookups, ambiguity, overlapping ranges and rendering several edits in one document.
-- `tests/shellTarget.test.ts` covers named options, indexed elements, pending values, conflicting edits and literal quoting.
-- `tests/shellVariable.test.ts` covers standalone assignments, empty values, unsupported declarations and reversions.
-- `tests/shellCommand.test.ts` covers command names, executable paths, background invocations and dynamic executable words.
-- `tests/shellWord.test.ts` covers decoding, assignment keys, quote placement, escaping and offsets after multibyte text.
+- `tests/bloomAnnotation.test.ts` covers shared marker recognition with several comment delimiters, format-specific validation and immutable rendering.
+- `tests/shellAnnotation.test.ts` covers marker recognition, literal validation, repeated edits, quoting and line endings.
 - `tests/services/Editors/JsonEditor.test.ts` covers file utilities and `JsonContent`/`JsonEditor` behavior: JSONC comments, nested and array paths, invalid indexes, non-container traversal, snapshot isolation, backups, and cleanup.
 
 There is no lint or format script configured. Match the existing four-space indentation, double quotes, and JSDoc style in the surrounding files.

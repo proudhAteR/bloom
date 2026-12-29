@@ -22,7 +22,6 @@
         "dot-prop": "^10.2.0",
         "json-colorizer": "^3.0.1",
         "jsonc-parser": "^3.3.1",
-        "unbash": "^6.0.6",
         "yargs": "^18.2.0"
     }
 }
