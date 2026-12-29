@@ -160,6 +160,12 @@ Ghostty values must be a string, number, or boolean. Objects, arrays, and `null`
 
 Ghostty values are written as single-line text with no leading or trailing whitespace. Keys cannot be empty, contain `=`, line breaks, or surrounding whitespace, or start with `#`.
 
+### `Shell configuration must contain valid UTF-8.`
+
+Bloom could not decode the destination file as UTF-8. Check its encoding in your editor and save it as UTF-8 before running `bloom apply` again. Bloom preserves an existing UTF-8 byte order mark.
+
+A decoding failure leaves destination files, backups and saved selections unchanged.
+
 ### Unknown or duplicate shell annotation
 
 Match `to` to exactly one trailing marker in the destination. For example, `"to": "size"` matches `FONT_SIZE=12  # bloom:size`. Check the capitalization and spacing. Full-line comments are ignored. Every marker key must be unique in the file, even in separate conditional blocks.

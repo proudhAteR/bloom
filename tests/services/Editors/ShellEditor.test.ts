@@ -95,10 +95,20 @@ describe("ShellEditor", () => {
     test.each([
         ["duplicate keys", Buffer.from("A=red # bloom:color\nB=blue # bloom:color")],
         ["dynamic values", Buffer.from('set -g COLOR "$OTHER" # bloom:color')],
-        ["invalid UTF-8", Buffer.from([0x23, 0x20, 0xff])],
     ] as const)("rejects %s before creating a working file", async (_, bytes) => {
         await writeFile(source, bytes);
         await expect(editor.clone(source, app)).rejects.toThrow(TypeError);
+        expect(existsSync(petalTempPath(app))).toBe(false);
+        expect(await readFile(source)).toEqual(bytes);
+    });
+
+    test("reports a consistent error for invalid UTF-8 before creating a working file", async () => {
+        const bytes = Buffer.from([0x23, 0x20, 0xff]);
+        await writeFile(source, bytes);
+
+        await expect(editor.clone(source, app)).rejects.toThrow(
+            "Shell configuration must contain valid UTF-8.",
+        );
         expect(existsSync(petalTempPath(app))).toBe(false);
         expect(await readFile(source)).toEqual(bytes);
     });

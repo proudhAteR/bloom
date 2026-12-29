@@ -1261,7 +1261,7 @@ palette = 'old' # active palette
         ["A=red # bloom:color\nB=blue # bloom:color", "blue", "Duplicate shell annotation 'color'"],
         ['COLOR="$OTHER" # bloom:color', "blue", "Unsupported shell value for 'color'"],
         ["COLOR=red # bloom:color", "$(cmd)", "Unsupported shell value for 'color'"],
-        [new Uint8Array([0xff]), "blue", "utf-8"],
+        [new Uint8Array([0xff]), "blue", "Shell configuration must contain valid UTF-8."],
     ] as const)("keeps all files, backups and selections when shell staging fails (case %#)", async (input, color, error) => {
         const first = join(cwd, "app.ghostty");
         const second = join(cwd, "bordersrc");
