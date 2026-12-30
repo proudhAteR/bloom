@@ -100,3 +100,25 @@ describe("ConfigPathResolver context", () => {
         expect(() => paths.references("${outer.${inner}}")).toThrow("Malformed placeholder");
     });
 });
+
+describe("Direct collection selections", () => {
+    test("extracts the collection and trimmed selector without resolving their values", () => {
+        const paths = config({});
+        expect(paths.selection("palettes.${theme.palette}")).toEqual({
+            collection: "palettes", selector: "theme.palette",
+        });
+        expect(paths.selection("profiles.desktop.${ choices[0] }")).toEqual({
+            collection: "profiles.desktop", selector: "choices[0]",
+        });
+    });
+
+    test("leaves static, compound, escaped and nested lookups to ordinary resolution", () => {
+        const paths = config({});
+        for (const path of [
+            "font.face", "${name}", "fonts.${face}.size", "fonts.${face}.${app}", "fonts.dark-${face}",
+            "fonts.\\${face}", "fonts\\.${face}", "fonts[${slot}]", "fonts.${face}${face}",
+        ]) {
+            expect(paths.selection(path)).toBeUndefined();
+        }
+    });
+});

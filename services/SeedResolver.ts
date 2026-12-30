@@ -1,102 +1,192 @@
 import { parsePath } from "dot-prop";
 import type { JsonContent, JsonValue } from "../models/Contents/JsonContent";
-import type { ComputedAvailability, ComputedSource, SeedDefinition, SeedSource } from "../models/Seed";
+import type { Definition } from "../models/Definition";
+import type { ComputedSource, SeedDefinition, SeedSource } from "../models/Seed";
+import type { ComputedSelection, SelectionResult } from "../models/Selection";
 import { isNonEmptyString, isRecord } from "../utils/validation";
 import { ConfigPathResolver } from "./ConfigPathResolver";
+import { DefinitionRegistry } from "./Definitions/DefinitionRegistry";
 
-interface RegisteredSeed extends SeedDefinition {
-    readonly references: readonly string[];
-}
-
-type Registry = Map<string, RegisteredSeed>;
+type Registry = DefinitionRegistry<SeedDefinition>;
+/**
+ * Optional policy for a direct collection selection. Returning `undefined`
+ * delegates the lookup to the regular computed path reader.
+ */
+type Select = (selection: ComputedSelection) => SelectionResult<JsonValue> | undefined;
 
 /**
- * Resolves one leading seed per read. Definitions belong to one effective view.
- * Petal context belongs to an individual read and is never saved on the resolver.
+ * Resolves computed paths and named seeds for a single effective config.
+ *
+ * Construct the resolver with a separate in-memory clone, call {@link materialize}
+ * once, then use {@link readPath} for queries and mappings. Computed values
+ * become part of the clone. A seed expands only when a read uses its name,
+ * so each petal can resolve the same seed against a different key.
+ *
+ * @example Define a computed profile and a seed for each petal's settings.
+ * ```ts
+ * const config = new JsonContent("effective", {
+ *     selected: "work",
+ *     profiles: { work: { zed: { size: 14 } } },
+ * }, new ArrayBuffer(0));
+ * const resolver = new SeedResolver(
+ *     config,
+ *     [{ origin: "defaults", seeds: { settings: "profile.current.${petal.name}" } }],
+ *     [{ origin: "defaults", computed: { "profile.current": "profiles.${selected}" } }],
+ * );
+ * resolver.materialize();
+ * const size = resolver.readPath("settings.size", "zed"); // 14
+ * ```
  */
 export class SeedResolver {
     private readonly paths: ConfigPathResolver;
-    private readonly globals: Registry = new Map();
+    private readonly globals = this.createRegistry("seed");
     private readonly locals = new Map<string, Registry>();
-    private readonly computed: Registry = new Map();
+    private readonly computed = this.createRegistry("computed path");
     private readonly unavailable = new Map<string, string>();
 
-    /** Supply an effective clone, since materialize() writes computed values to it. */
-    public constructor(
-        private readonly config: JsonContent,
-        sources: readonly SeedSource[] = [],
-        computedSources: readonly ComputedSource[] = [],
-    ) {
+    /**
+     * Registers definitions and checks their references before any reads.
+     *
+     * Definitions are copied into separate registries for computed paths,
+     * global seeds and each petal's seeds. Registration inspects placeholder
+     * syntax without requiring the referenced settings to exist yet.
+     *
+     * @param config Effective config clone that will receive computed values.
+     * @param sources Global and petal-specific seed declarations with origins.
+     * @param computedSources Internal paths to populate during {@link materialize}.
+     * @throws A {@link TypeError} for invalid declarations, duplicate names
+     * within a scope, malformed placeholders or direct seed chains.
+     */
+    public constructor(private readonly config: JsonContent, sources: readonly SeedSource[] = [], computedSources: readonly ComputedSource[] = []) {
         this.paths = new ConfigPathResolver(config);
         for (const source of sources) this.register(source);
         for (const source of computedSources) this.register(source);
         this.validateReferences();
     }
 
-    /** Populate computed destinations once, without aliasing objects from the source. */
-    public materialize(
-        availability: (definition: RegisteredSeed) => ComputedAvailability = () => ({ state: "ready" }),
-    ): void {
-        for (const definition of this.computed.values()) {
-            const { name, template, origin } = definition;
+    /**
+     * Populates computed paths on the effective clone in declaration order.
+     *
+     * A ready selection supplies its value directly. An absent selection leaves
+     * the destination unset. An unavailable selection records a diagnostic for
+     * reads of the destination or source template, allowing unrelated queries
+     * to proceed. A saved destination is rejected even when its value is `null`
+     * or no selection has been made.
+     *
+     * Each selected value is deep-cloned before insertion. If a later definition
+     * fails, discard the partially populated clone. This method never writes a file.
+     *
+     * @param select Optional policy called for a direct collection selection.
+     * Return `undefined` to use normal path resolution. Returning `absent`
+     * instead skips the destination entirely.
+     * @throws If a destination already exists, a source cannot be resolved,
+     * the selection policy fails or the destination cannot be written.
+     *
+     * @example Skip an unset profile and delegate other lookups to the path reader.
+     * ```ts
+     * resolver.materialize(({ collection, selector }) => {
+     *     if (collection !== "profiles" || selector !== "selected") return undefined;
+     *     if (config.read(selector) === undefined) return { state: "absent" };
+     *     return undefined;
+     * });
+     * ```
+     */
+    public materialize(select?: Select): void {
+        for (const { name, origin, value: { template } } of this.computed.entries()) {
             if (this.config.read(name) !== undefined) {
                 throw new TypeError(`Computed path '${name}' from '${origin}' is already defined.`);
             }
 
-            const status = availability(definition);
-            if (status.state === "absent") continue;
-            if (status.state === "unavailable") {
-                this.unavailable.set(name, status.reason);
-                this.unavailable.set(template, status.reason);
+            const selection = this.paths.selection(template);
+            const result = selection ? select?.(selection) : undefined;
+            if (result?.state === "absent") continue;
+            if (result?.state === "unavailable") {
+                this.unavailable.set(name, result.reason);
+                this.unavailable.set(template, result.reason);
                 continue;
             }
 
-            const value = this.readComputed(definition);
+            const value = result?.state === "ready" ? result.value : this.readComputed(template, selection);
             if (value !== undefined && typeof value !== "function") this.config.set(name, structuredClone(value));
         }
     }
 
     /**
-     * A computed selection such as profiles.${selected} reads one literal own key.
-     * Names may contain placeholder text or reserved path segments. Never pass
-     * those names back through the path parser or traverse inherited properties.
+     * Reads a computed source when no domain policy supplied a result.
+     *
+     * For a direct selection, look up the literal own key first. This preserves
+     * names containing dots, brackets or placeholder text. Other templates and
+     * unresolved selections use the usual interpolation rules and diagnostics.
+     *
+     * @param template Original computed source path.
+     * @param selection Parsed collection and selector for a direct selection.
+     * @returns The source value before cloning, or `undefined` for a missing static path.
+     * @throws If path traversal or interpolation fails.
      */
-    private readComputed({ template, references }: RegisteredSeed): JsonValue | undefined {
-        const [selector] = references;
-        if (references.length === 1 && selector) {
-            const suffix = ".${" + selector + "}";
-            if (template.endsWith(suffix) && template.length > suffix.length) {
-                const collection = this.paths.readConcrete(template.slice(0, -suffix.length));
-                const key = this.paths.readConcrete(selector);
-                if (isRecord(collection) && isNonEmptyString(key) && Object.hasOwn(collection, key)) {
-                    return collection[key];
-                }
+    private readComputed(template: string, selection?: ComputedSelection): JsonValue | undefined {
+        if (selection) {
+            const collection = this.paths.readConcrete(selection.collection);
+            const key = this.paths.readConcrete(selection.selector);
+            if (isRecord(collection) && isNonEmptyString(key) && Object.hasOwn(collection, key)) {
+                return collection[key];
             }
         }
         return this.paths.read(template);
     }
 
-    /** Context-free reads skip local seeds and definitions requiring a petal. */
+    /**
+     * Reads a path after resolving at most one leading seed name.
+     *
+     * A petal's local seed takes precedence over the global seed of the same
+     * name. Without a petal, a contextual seed is inactive and the original
+     * path is read as an ordinary config path. Only a whole leading segment
+     * matches, so a seed named `font` cannot capture `font_size`.
+     *
+     * @param path Static or interpolated query or mapping source.
+     * @param petalName Current petal for this read only. Omit for global queries.
+     * @returns The selected JSON value, or `undefined` for a missing static
+     * path or an absent petal entry in a contextual lookup.
+     * @throws If interpolation fails or a read depends on an unavailable
+     * computed value. Seed failures include the seed name, origin and template.
+     *
+     * @example Read the selected variant for the Zed petal.
+     * ```ts
+     * const theme = resolver.readPath("active_palette.${theme.variant}", "zed");
+     * ```
+     */
     public readPath(path: string, petalName?: string): JsonValue | undefined {
         const name = this.leadingName(path);
         const seed = name ? this.find(name, petalName) : undefined;
-        if (!seed || (!petalName?.trim() && seed.references.includes("petal.name"))) {
+        if (!seed || (!petalName?.trim() && seed.value.references.includes("petal.name"))) {
             this.checkTemplate(path);
             return this.paths.read(path);
         }
 
         try {
-            return this.readSeed(seed, path.slice(seed.name.length), petalName);
+            return this.readSeed(seed.value, path.slice(seed.name.length), petalName);
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             throw new TypeError(
-                `Seed '${seed.name}' from '${seed.origin}' using '${seed.template}': ${reason}`,
+                `Seed '${seed.name}' from '${seed.origin}' using '${seed.value.template}': ${reason}`,
                 { cause: error },
             );
         }
     }
 
-    private readSeed(seed: RegisteredSeed, suffix: string, petalName?: string): JsonValue | undefined {
+    /**
+     * Resolves the seed target before traversing any remaining path segments.
+     *
+     * Only the definition receives the petal binding. Suffix placeholders
+     * read from the config root, and the expanded target is never interpolated
+     * again. This keeps a missing static child distinct from a failed selector.
+     *
+     * @param seed Parsed definition chosen for the current scope.
+     * @param suffix Text following the seed name, including its leading dot or index.
+     * @param petalName Literal name to bind inside the definition.
+     * @returns The target itself for an empty suffix, otherwise the selected child.
+     * @throws If a required dynamic lookup fails or a dependency is unavailable.
+     */
+    private readSeed(seed: SeedDefinition, suffix: string, petalName?: string): JsonValue | undefined {
         this.checkTemplate(seed.template, seed.references);
         const target = this.paths.expand(seed.template, { petalName });
         this.assertAvailable(target);
@@ -117,7 +207,14 @@ export class SeedResolver {
         return result;
     }
 
-    /** Check original templates and their selectors before expansion, never inserted key text. */
+    /**
+     * Checks the original path and its selectors for deferred diagnostics.
+     *
+     * @param template Unexpanded path, seed template or mapping suffix.
+     * @param references Cached references for a seed definition. Only these
+     * treat `petal.name` as contextual rather than a config dependency.
+     * @throws If the template or a selector requires an unavailable computed value.
+     */
     private checkTemplate(template: string, references?: readonly string[]): void {
         if (this.unavailable.size === 0) return;
         this.assertAvailable(template);
@@ -127,6 +224,15 @@ export class SeedResolver {
         }
     }
 
+    /**
+     * Reports a deferred error for a computed path or one of its descendants.
+     *
+     * A dot or array index must separate a descendant from the matched prefix,
+     * so an unavailable `theme.active` does not block `theme.activeLabel`.
+     *
+     * @param path Source or destination path to check.
+     * @throws A {@link TypeError} with the original selection diagnostic on a match.
+     */
     private assertAvailable(path: string): void {
         for (const [prefix, reason] of this.unavailable) {
             if (path === prefix || path.startsWith(prefix + ".") || path.startsWith(prefix + "[")) {
@@ -135,24 +241,44 @@ export class SeedResolver {
         }
     }
 
+    /** Extracts a complete leading identifier before a dot, an array index or the end of the path. */
     private leadingName(path: string): string | undefined {
         return /^[A-Za-z_][A-Za-z0-9_]*(?=\.|\[|$)/.exec(path)?.[0];
     }
 
-    private find(name: string, petal?: string): RegisteredSeed | undefined {
-        const local = petal === undefined ? undefined : this.locals.get(petal)?.get(name);
-        return local ?? this.globals.get(name);
+    /** Looks in the current petal's registry first, then falls back to the global declaration. */
+    private find(name: string, petal?: string): Definition<SeedDefinition> | undefined {
+        const local = petal === undefined ? undefined : this.locals.get(petal)?.entry(name);
+        return local ?? this.globals.entry(name);
     }
 
+    /** Creates an independent registry with duplicate diagnostics naming both declaration sites. */
+    private createRegistry(kind: string): Registry {
+        return new DefinitionRegistry<SeedDefinition>(kind, (name, first, second) =>
+            `Duplicate ${kind} '${name}' in '${first}' and '${second}'.`,
+        );
+    }
+
+    /** Returns the registry for one literal petal name, creating it on the first declaration. */
     private localRegistry(petal: string): Registry {
         let registry = this.locals.get(petal);
         if (!registry) {
-            registry = new Map();
+            registry = this.createRegistry("seed");
             this.locals.set(petal, registry);
         }
         return registry;
     }
 
+    /**
+     * Validates one source and records its definitions in the appropriate registry.
+     *
+     * Computed names are destination paths. Lookup seeds require simple
+     * identifiers. Both retain the original template and parsed references.
+     *
+     * @param source One group of declarations from a shared origin and scope.
+     * @throws If the source, name, template or petal scope is invalid, or a
+     * definition conflicts with one already registered in that scope.
+     */
     private register(source: SeedSource | ComputedSource): void {
         const computed = "computed" in source;
         const definitions = computed ? source.computed : source.seeds;
@@ -166,11 +292,7 @@ export class SeedResolver {
         const registry = computed ? this.computed : petal === undefined ? this.globals : this.localRegistry(petal);
         const kind = computed ? "computed path" : "seed";
         for (const [name, template] of Object.entries(definitions)) {
-            const existing = registry.get(name);
-            if (existing) {
-                throw new TypeError(`Duplicate ${kind} '${name}' in '${existing.origin}' and '${origin}'.`);
-            }
-
+            let references: readonly string[];
             try {
                 if (!computed && this.leadingName(name) !== name) {
                     throw new TypeError("Expected a simple identifier.");
@@ -180,19 +302,26 @@ export class SeedResolver {
                     throw new TypeError("Invalid or unsafe destination name.");
                 }
                 if (!isNonEmptyString(template)) throw new TypeError("Expected a nonblank source path.");
-                const references = Object.freeze(this.paths.references(template));
-                registry.set(name, Object.freeze({ name, template, origin, petal, references }));
+                references = Object.freeze(this.paths.references(template));
             } catch (error) {
                 const reason = error instanceof Error ? error.message : String(error);
                 throw new TypeError(`Invalid ${kind} '${name}' in '${origin}': ${reason}`, { cause: error });
             }
+            registry.register(name, Object.freeze({ template, petal, references }), origin);
         }
     }
 
-    /** Reject chains after registration so the result is independent of declaration order. */
+    /**
+     * Rejects a definition whose leading segment names another visible seed.
+     *
+     * Run after all registrations so forward references and cycles are checked
+     * in either declaration order. Placeholder references remain config reads.
+     *
+     * @throws A {@link TypeError} identifying the declaration and referenced seed.
+     */
     private validateReferences(): void {
         for (const registry of [this.globals, this.computed, ...this.locals.values()]) {
-            for (const { name, template, origin, petal } of registry.values()) {
+            for (const { name, origin, value: { template, petal } } of registry.entries()) {
                 const target = this.leadingName(template);
                 if (target && this.find(target, petal)) {
                     throw new TypeError(`Definition '${name}' in '${origin}' cannot reference seed '${target}'.`);

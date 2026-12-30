@@ -194,3 +194,40 @@ describe("Computed availability", () => {
         expect(() => seeds.materialize(() => ({ state: "absent" }))).toThrow("already defined");
     });
 });
+
+describe("Selection results during materialization", () => {
+    test("uses the supplied value once, deep-clones it and preserves null", () => {
+        const effective = config({});
+        const seeds = new SeedResolver(effective, [], [{
+            origin: "defaults",
+            computed: { "view.active": "profiles.${selected}", "view.empty": "options.${choice}" },
+        }]);
+        const profile = { nested: { size: 12 } };
+        const calls: string[] = [];
+        seeds.materialize(({ collection, selector }) => {
+            calls.push(`${collection}:${selector}`);
+            return { state: "ready", value: collection === "profiles" ? profile : null };
+        });
+
+        expect(calls).toEqual(["profiles:selected", "options:choice"]);
+        expect(seeds.readPath("view.active")).toEqual(profile);
+        expect(seeds.readPath("view.active.nested")).not.toBe(profile.nested);
+        expect(seeds.readPath("view.empty")).toBeNull();
+    });
+
+    test("falls back for unhandled collections and skips the callback for compound paths", () => {
+        const seeds = new SeedResolver(config({
+            selected: "night.v2", profiles: { "night.v2": { size: 12 } },
+        }), [], [{
+            origin: "defaults",
+            computed: { "view.profile": "profiles.${selected}", "view.size": "profiles.${selected}.size" },
+        }]);
+        const calls: string[] = [];
+        seeds.materialize(({ collection }) => {
+            calls.push(collection);
+            return undefined;
+        });
+        expect(calls).toEqual(["profiles"]);
+        expect(seeds.readPath("view")).toEqual({ profile: { size: 12 }, size: 12 });
+    });
+});

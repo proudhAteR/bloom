@@ -189,3 +189,22 @@ describe("external petal files", () => {
         );
     });
 });
+
+describe("Petal registration", () => {
+    test("keeps blank and repeated inline entries in order and reports the first conflicting origin", () => {
+        const blank = { name: "", path: "", mappings: [] };
+        const zed = { name: "zed", path: "first.json", mappings: [{ from: "font", to: "font" }] };
+        const petals = [blank, zed, blank, { ...zed, path: "second.json" }];
+        const source = config({ petals });
+        const other = { name: "app", path: "app.json", petal: { ...zed, name: "app" } };
+
+        const effective = new PetalResolver(source, [other]).resolve();
+        expect(effective.read("petals")).toEqual([...petals, other.petal]);
+        expect(effective.read("petals[4]")).not.toBe(other.petal);
+        expect(source.read("petals")).toHaveLength(4);
+
+        const duplicate = { name: "zed", path: "zed.json", petal: zed };
+        expect(() => new PetalResolver(source, [duplicate], "config.json").resolve())
+            .toThrow(/config\.json.*petals\[1\].*zed\.json/);
+    });
+});

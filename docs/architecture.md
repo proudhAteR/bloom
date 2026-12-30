@@ -17,12 +17,15 @@ cli/
   options.ts                Option definitions, peekPaths, apply overrides
 config/
   base.json                 Starter config bundled into the binary
+  default-seeds.json        Bundled computed paths and seed templates
 models/
   BloomAnnotation.ts        Shared literal rendering and validation contract
   BloomConfig.ts            Config, petal, mapping, and format types
-  EffectiveConfig.ts        Read-only effective config view, petal-scoped active_palette macro, and active-palette diagnostics
+  Definition.ts             Named values and their declaration origins
+  EffectiveConfig.ts        Read-only access to the effective configuration
   Palette.ts                Palette definitions and loaded palette file types
   Seed.ts                   Seed definitions and source types
+  Selection.ts              Direct collection selections and their possible results
   Contents/
     FileContent.ts          Abstract base for editable documents
     JsonContent.ts          JSON/JSONC document model
@@ -35,6 +38,9 @@ models/
 services/
   ConfigPathResolver.ts     ${...} interpolation for config paths
   SeedResolver.ts           Scoped seed lookups and computed paths
+  Definitions/
+    DefinitionRegistry.ts   Records names and origins and reports duplicate declarations
+    SelectionResolver.ts    Resolves a literal key or reports an absent or unavailable selection
   Editors/
     FileEditor.ts           Abstract base that parses and clones files
     JsonEditor.ts           Bun.JSONC parser -> JsonContent
@@ -77,7 +83,7 @@ Every real command creates a `Bloom` instance with `Bloom.create()`:
 - `cli/options.ts` defines each peek option with an optional `configPath`; `--themes`/`-t` now points at `palettes`.
 - `peekPaths()` walks the options in declaration order (`petals`, `themes`, `query`), expanding boolean flags to their config paths and keeping repeated query values in order.
 - With no selections, `Bloom.peek()` prints the parsed on-disk config without loading palette or petal files.
-- With any selection, `Bloom.peek()` builds the effective view once, reads each path with `EffectiveConfig.readPath()`, serializes each result with `JSON.stringify(value, null, 2)`, and optionally colorizes it with `json-colorizer`. Missing active palettes get an explicit diagnostic from the effective view.
+- With any selection, `Bloom.peek()` builds the effective view once, reads each path with `EffectiveConfig.read()`, serializes each result with `JSON.stringify(value, null, 2)`, and optionally colorizes it with `json-colorizer`. Missing active palettes get an explicit diagnostic from the effective view.
 - All paths are resolved before anything is printed. `finally` cleans up the temporary config clone.
 
 ### `bloom apply`
@@ -87,7 +93,7 @@ Every real command creates a `Bloom` instance with `Bloom.create()`:
 1. Each override is written into the original in-memory config clone (`font.face`, `font.size`, `theme.palette`, `theme.variant`).
 2. `effectiveConfig()` loads the optional palette and petal directories, builds combined petals with `PetalResolver`, then builds the `EffectiveConfig` view once through `PaletteResolver.resolve()`. The resolvers reject duplicate names across inline/external sources, invalid palette or petal shapes, malformed or unreadable external files, and saved `theme.active`; they combine inline and external definitions and compute `theme.active` for `palettes.${theme.palette}`.
 3. `effectivePetals()` reads the combined `petals` array from the effective view, validates it with `isPetalList()`, and filters out blank inline petals with `isBlankPetal()`.
-4. `resolveMappings()` reads every mapping's `from` path against the effective view with `${...}` support and wraps failures with the petal name and destination. `EffectiveConfig.readPath()` receives the petal name and expands a leading `active_palette` to `theme.active.<petal name>`. Bloom copies each value with `structuredClone()` so one mapping cannot mutate shared config data.
+4. `resolveMappings()` reads every mapping's `from` path against the effective view with `${...}` support and wraps failures with the petal name and destination. `EffectiveConfig.read()` passes the petal name to `SeedResolver`, which expands a leading `active_palette` to `theme.active.<petal name>`. Bloom copies each value with `structuredClone()` so one mapping cannot mutate shared config data.
 5. `PetalBatch.stage()` picks an editor from the petal's `format` or its path extension, resolves `realpath`, clones the target through the editor, applies all mappings in memory, and writes a temporary working file. The `latestByPath` map links a real path to the newest staged working file so petals sharing a target chain their edits.
 6. `PetalBatch.commit()` writes each petal's `previous.<extension>` backup from its captured snapshot and then copies the working file to the destination, in config order.
 7. The batch cleans up its working files in a `finally` block. After a successful batch, Bloom saves only the requested overrides from the original config clone. A separate `finally` block cleans up the config clone.
@@ -190,6 +196,8 @@ bun test
 ```
 
 - `tests/cli.test.ts` spawns `bun index.ts ...` as a subprocess with a temporary `HOME` and `TMPDIR`, so tests never touch your real config or app files. It covers config seeding, editor selection, peek output and ordering, apply staging/commit, placeholders, symlinks, shared destinations, backup paths, format inference, palette and petal sources, variants, failure/recovery behavior, and help output.
+- `tests/services/Definitions/` covers registration order, duplicate diagnostics, literal keys and selection results.
+- `tests/seeds.test.ts` covers scoped seeds, computed values, deferred errors and isolation of selected objects.
 - `tests/configPath.test.ts` exercises `${...}` interpolation: static paths, combined selectors, literal keys, escaping, malformed and recursive placeholders, and invalid selector types.
 - `tests/palettes.test.ts` covers inline palette resolution, empty/absent sections, invalid shapes, selection changes, variants, dotted names, the petal-scoped `active_palette` macro, and source immutability.
 - `tests/paletteFiles.test.ts` covers optional external palette directories: missing/empty directories, deterministic loading, comment/trailing-comma policy, ignored entries, mixed/duplicate sources, malformed files, and filesystem errors.

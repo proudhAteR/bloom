@@ -1,6 +1,7 @@
 import { JsonContent, type JsonObject, type JsonValue } from "../../models/Contents/JsonContent";
 import type { Petal, PetalFile } from "../../models/BloomConfig";
 import { isConfiguredPetal, isRecord } from "../../utils/validation";
+import { DefinitionRegistry } from "../Definitions/DefinitionRegistry";
 
 /**
  * Combines inline petals with optional external petal files into a clone of the
@@ -12,18 +13,33 @@ import { isConfiguredPetal, isRecord } from "../../utils/validation";
  * is preserved so palette resolution can continue on the returned document.
  */
 export class PetalResolver {
-    public constructor(
-        private readonly config: JsonContent,
-        private readonly externalPetals: readonly PetalFile[] = [],
-        private readonly configPath: string = "the Bloom config",
-    ) { }
+    /**
+     * Prepares to combine inline petals and files already read by the petal loader.
+     *
+     * @param config Parsed main config, including any in-memory overrides.
+     * @param externalPetals Loaded petals in the order they should follow inline entries.
+     * @param configPath Main config location used in duplicate diagnostics.
+     */
+    public constructor(private readonly config: JsonContent, private readonly externalPetals: readonly PetalFile[] = [], private readonly configPath = "the Bloom config") { }
 
     /**
-     * Resolves inline and external petals into a separate JSON document.
+     * Builds the ordered list of petals on a separate configuration clone.
      *
-     * @returns A cloned config whose `petals` array includes the external files.
-     * @throws If the config root or petals section is invalid, an external petal
-     * is malformed, or a name is duplicated across sources.
+     * All inline entries retain their positions, including blank starter entries
+     * and repeated names. The registry tracks the first named inline entry for
+     * conflict reporting. Each external name must be unique across both sources.
+     * Bloom validates complete inline mappings before applying them.
+     *
+     * @returns A cloned document containing inline petals followed by external
+     * petals. If neither source supplies a petals section, it stays absent.
+     * @throws If the root or inline list is malformed, an external petal is invalid,
+     * or an external name conflicts with a previously registered declaration.
+     *
+     * @example Combine the sources before resolving palettes.
+     * ```ts
+     * const combined = new PetalResolver(config, externalPetals, "config.json").resolve();
+     * const firstName = combined.read("petals[0].name");
+     * ```
      */
     public resolve(): JsonContent {
         const original = this.config.read();
@@ -32,42 +48,53 @@ export class PetalResolver {
         }
 
         const data = structuredClone(original);
-        const inline = this.readInlinePetals(data);
-        const combined = inline.map((petal, index) => ({
-            petal,
-            location: `${this.configPath} ('petals[${index}]')`,
-        }));
+        const combined = this.readInlinePetals(data);
+        const registry = new DefinitionRegistry<Petal>("petal name");
+
+        // Keep every inline entry in order. External conflicts cite the first matching inline petal.
+        for (const [index, petal] of combined.entries()) {
+            if (!petal.name.trim() || registry.has(petal.name)) continue;
+            registry.register(petal.name, petal, `${this.configPath} ('petals[${index}]')`);
+        }
 
         for (const entry of this.externalPetals) {
-            if (!entry.name.trim()) {
-                throw new TypeError(
-                    `Invalid external petal from '${entry.path}': petal name must be nonblank.`,
-                );
-            }
-            if (!isConfiguredPetal(entry.petal as unknown as JsonValue)) {
-                throw new TypeError(
-                    `Invalid external petal '${entry.name}' from '${entry.path}': expected a valid petal definition.`,
-                );
-            }
-
-            const existing = combined.find(({ petal }) => petal.name === entry.name);
-            if (existing) {
-                throw new TypeError(
-                    `Duplicate petal name '${entry.name}' is defined in both `
-                    + `${existing.location} and ${entry.path}. Rename or remove one definition.`,
-                );
-            }
-            combined.push({ petal: entry.petal, location: entry.path });
+            this.validateExternalPetal(entry);
+            registry.register(entry.name, entry.petal, entry.path);
+            combined.push(entry.petal);
         }
 
         if (data.petals !== undefined || this.externalPetals.length > 0) {
-            data.petals = combined.map(({ petal }) => structuredClone(petal)) as unknown as JsonValue;
+            data.petals = structuredClone(combined) as unknown as JsonValue;
         }
 
         return new JsonContent("effective-config", data, new ArrayBuffer(0));
     }
 
-    /** Validates and returns the inline `petals` array, preserving absent as empty. */
+    /**
+     * Checks that a loaded file describes a configured petal before registration.
+     *
+     * @param entry External definition with the name derived from its filename.
+     * @throws A {@link TypeError} identifying the file if its name is blank or
+     * the destination, format or mappings fail validation.
+     */
+    private validateExternalPetal(entry: PetalFile): void {
+        if (!entry.name.trim()) {
+            throw new TypeError(`Invalid external petal from '${entry.path}': petal name must be nonblank.`);
+        }
+        if (!isConfiguredPetal(entry.petal as unknown as JsonValue)) {
+            throw new TypeError(
+                `Invalid external petal '${entry.name}' from '${entry.path}': expected a valid petal definition.`,
+            );
+        }
+    }
+
+    /**
+     * Checks the structure needed to preserve order and identify name conflicts.
+     *
+     * @param data Cloned main config.
+     * @returns An ordered list of inline entries, empty when `petals` is absent.
+     * @throws If `petals` is not an array or an entry lacks a string name.
+     */
     private readInlinePetals(data: JsonObject): Petal[] {
         const raw = data.petals;
         if (raw === undefined) return [];

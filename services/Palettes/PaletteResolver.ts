@@ -2,8 +2,9 @@ import defaults from "../../config/default-seeds.json";
 import { JsonContent, type JsonObject, type JsonValue } from "../../models/Contents/JsonContent";
 import { EffectiveConfig } from "../../models/EffectiveConfig";
 import type { Palette, PaletteFile, PaletteMap } from "../../models/Palette";
-import type { ComputedAvailability } from "../../models/Seed";
 import { isRecord } from "../../utils/validation";
+import { DefinitionRegistry } from "../Definitions/DefinitionRegistry";
+import { SelectionResolver } from "../Definitions/SelectionResolver";
 import { SeedResolver } from "../SeedResolver";
 
 /**
@@ -21,23 +22,34 @@ import { SeedResolver } from "../SeedResolver";
  * locations.
  */
 export class PaletteResolver {
-    public constructor(
-        private readonly config: JsonContent,
-        private readonly externalPalettes: readonly PaletteFile[] = [],
-        private readonly configPath: string = "the Bloom config",
-    ) { }
+    /**
+     * Prepares to combine the main config and palettes loaded from disk.
+     *
+     * @param config Parsed config with any command overrides and external petals
+     * already applied in memory. Resolution works on a separate clone.
+     * @param externalPalettes Loaded definitions in file order, with source paths.
+     * @param configPath Main config location used to identify inline declarations.
+     */
+    public constructor(private readonly config: JsonContent, private readonly externalPalettes: readonly PaletteFile[] = [], private readonly configPath = "the Bloom config") { }
 
     /**
-     * Resolves the persisted config and palette sources into an effective view.
+     * Builds the effective view and materializes the bundled computed paths.
      *
-     * @returns A read-only effective config whose palette lookups are resolved.
-     * @throws If the config, palette definitions, or palette selection is
-     * invalid or sources duplicate a palette name.
+     * The selected palette is copied into the effective document. An empty
+     * selection leaves `theme.active` absent. If a named palette is missing,
+     * the resolver defers the error until a read needs that palette. A query
+     * such as `font.face` can still succeed.
      *
-     * @example Resolve inline and external palettes before applying mappings.
+     * @returns A view over combined palette data and registered seeds.
+     * @throws If the config or a palette is malformed, the selection has an
+     * invalid type, a name conflicts across sources, or a computed destination
+     * is already present in the saved config.
+     *
+     * @example Read a selected palette directly and through its scoped seed.
      * ```ts
      * const effective = new PaletteResolver(config, externalPalettes).resolve();
-     * const theme = effective.readPath("theme.active.ghostty");
+     * const palette = effective.read("theme.active");
+     * const terminalTheme = effective.read("active_palette", "ghostty");
      * ```
      */
     public resolve(): EffectiveConfig {
@@ -60,37 +72,32 @@ export class PaletteResolver {
             [{ origin, seeds: defaults.seeds }],
             [{ origin, computed: defaults.computed }],
         );
-        seeds.materialize(({ template, references }) => {
-            if (!template.startsWith("palettes.") || !references.includes("theme.palette")) {
-                return { state: "ready" };
-            }
-            return this.availabilty(selection, palettes);
+        const selections = new SelectionResolver(palettes, this.missingPalette);
+        seeds.materialize(({ collection, selector }) => {
+            if (collection === "palettes" && selector === "theme.palette") return selections.resolve(selection);
+            return undefined;
         });
         return new EffectiveConfig(seeds);
     }
 
-    /** Unrelated queries must still work when a selected palette has been removed. */
-    private availabilty(selection: string | undefined, palettes: PaletteMap): ComputedAvailability {
-        if (selection === undefined) return { state: "absent" };
-        if (Object.hasOwn(palettes, selection)) return { state: "ready" };
-
-        const names = Object.keys(palettes).sort();
+    /** Formats an unknown selection using the sorted names supplied by the selection resolver. */
+    private missingPalette(selection: string, names: readonly string[]): string {
         const available = names.length ? `Defined palettes: ${names.join(", ")}.` : "No palettes are defined.";
-        return {
-            state: "unavailable",
-            reason: `Active palette '${selection}' is not defined in 'palettes'. ${available}`,
-        };
+        return `Active palette '${selection}' is not defined in 'palettes'. ${available}`;
     }
 
-    /** Combines inline and external palette definitions, rejecting duplicates. */
+    /**
+     * Registers inline palettes before external palettes without replacing either source.
+     *
+     * @param inline Validated palettes from the main config.
+     * @returns A name-to-palette object whose values still refer to the declarations.
+     * @throws If an external definition is invalid or a name is duplicated.
+     * Conflict errors identify both declaration sites.
+     */
     private combinePalettes(inline: PaletteMap): PaletteMap {
-        const combined = new Map<string, { palette: Palette; location: string }>();
-
+        const registry = new DefinitionRegistry<Palette>("palette name");
         for (const [name, palette] of Object.entries(inline)) {
-            combined.set(name, {
-                palette,
-                location: `${this.configPath} ('palettes.${name}')`,
-            });
+            registry.register(name, palette, `${this.configPath} ('palettes.${name}')`);
         }
 
         for (const entry of this.externalPalettes) {
@@ -105,22 +112,19 @@ export class PaletteResolver {
                 );
             }
 
-            const existing = combined.get(entry.name);
-            if (existing) {
-                throw new TypeError(
-                    `Duplicate palette name '${entry.name}' is defined in both `
-                    + `${existing.location} and ${entry.path}. Rename or remove one definition.`,
-                );
-            }
-            combined.set(entry.name, { palette: entry.palette, location: entry.path });
+            registry.register(entry.name, entry.palette, entry.path);
         }
 
-        return Object.fromEntries(
-            Array.from(combined, ([name, { palette }]) => [name, palette]),
-        );
+        return registry.toRecord();
     }
 
-    /** Validates and returns the inline top-level `palettes` definitions. */
+    /**
+     * Reads the optional palettes section and validates its immediate entries.
+     *
+     * @param data Cloned root of the Bloom config.
+     * @returns A map of literal names to palette objects, empty when the section is absent.
+     * @throws If the section or an entry is not an object, or a name is blank.
+     */
     private readInlinePalettes(data: JsonObject): PaletteMap {
         const raw = data.palettes;
         if (raw === undefined) return {};
@@ -147,7 +151,13 @@ export class PaletteResolver {
         return Object.fromEntries(entries);
     }
 
-    /** Reads the selected palette name from an object-shaped `theme` section. */
+    /**
+     * Reads the selected name before checking whether the palette exists.
+     *
+     * @param theme The object-valued theme section, if present.
+     * @returns The literal name, or `undefined` for an absent or empty selection.
+     * @throws If a supplied selection has a non-string value.
+     */
     private readSelection(theme: JsonObject | undefined): string | undefined {
         if (!theme || !Object.hasOwn(theme, "palette")) return undefined;
 
@@ -162,7 +172,7 @@ export class PaletteResolver {
         return selection;
     }
 
-    /** Clones palette definitions without sharing mutable objects with the source. */
+    /** Deep-clones each palette so edits to the effective view cannot change loaded source objects. */
     private clone(palettes: PaletteMap): PaletteMap {
         return Object.fromEntries(
             Object.entries(palettes).map(([name, palette]) => [name, structuredClone(palette)]),

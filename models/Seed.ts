@@ -1,29 +1,50 @@
-/** Maps seed names to source path templates. */
+/**
+ * Maps a seed name to a source path template.
+ *
+ * Keys are simple identifiers for lookup seeds and destination paths for
+ * computed definitions. The containing source determines which rules apply.
+ */
 export type SeedMap = Readonly<Record<string, string>>;
 
-/** Definitions supplied by one global or petal-specific source. */
+/**
+ * Groups lookup seeds declared together in one scope.
+ *
+ * The resolver records the origin for duplicate diagnostics. A petal can
+ * override a global seed without changing other petals' lookups.
+ */
 export interface SeedSource {
+    /** Names and path templates available within this scope. */
     readonly seeds: SeedMap;
+    /** Location of the declarations, such as a config filename or inline petal index. */
     readonly origin: string;
+    /** Name of the owning petal. Omit for definitions visible across petals. */
     readonly petal?: string;
 }
 
-/** Internal definitions materialized on the effective configuration only. */
+/**
+ * Declares internal values to populate on an effective config clone.
+ *
+ * Each key is a destination such as `theme.active`. Its template identifies
+ * the value to copy into the clone before any query or mapping runs.
+ */
 export interface ComputedSource {
+    /** Destination paths mapped to their source templates. */
     readonly computed: SeedMap;
+    /** Source of the internal definitions, normally `config/default-seeds.json`. */
     readonly origin: string;
 }
 
-/** A registered path and its declaration context for diagnostics. */
+/**
+ * Parsed template stored as the value of a registry entry.
+ *
+ * The registry retains the name and origin. Keeping the references here
+ * lets the resolver check context requirements without evaluating selectors.
+ */
 export interface SeedDefinition {
-    readonly name: string;
+    /** Source path as declared, retained for expansion and error reporting. */
     readonly template: string;
-    readonly origin: string;
+    /** Unescaped placeholder references in declaration order. */
+    readonly references: readonly string[];
+    /** Scope used to check for references to other seeds during registration. */
     readonly petal?: string;
 }
-
-/** An absent selection needs no value. A broken selection fails only on dependent reads. */
-export type ComputedAvailability =
-    | { readonly state: "ready" }
-    | { readonly state: "absent" }
-    | { readonly state: "unavailable"; readonly reason: string };
