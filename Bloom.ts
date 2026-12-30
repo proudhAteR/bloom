@@ -73,7 +73,7 @@ export class Bloom {
             const paths = peekPaths(options);
             const effective = paths.length ? await this.effectiveConfig() : undefined;
             const outputs = effective
-                ? paths.map(path => effective.readPath(path))
+                ? paths.map(path => effective.read(path))
                 : [this._config.read()];
 
             const highlight = Bun.enableANSIColors
@@ -212,7 +212,7 @@ export class Bloom {
 
     /** Reads the combined inline and external petals from the effective view. */
     private effectivePetals(config: EffectiveConfig): Petal[] {
-        const petals = config.readPath("petals");
+        const petals = config.read("petals");
         if (!isPetalList(petals)) {
             throw new TypeError("The Bloom config must define valid petals and mappings.");
         }
@@ -237,7 +237,7 @@ export class Bloom {
     private resolveMappings(petal: Petal, config: EffectiveConfig): ResolvedMapping[] {
         return petal.mappings.map(({ from, to }) => {
             try {
-                const value = config.readPath(from, petal.name);
+                const value = config.read(from, petal.name);
                 if (value === undefined)
                     throw new TypeError(`Bloom config path '${from}' does not exist.`);
 

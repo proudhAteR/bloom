@@ -1,0 +1,8 @@
+{
+    "computed": {
+        "theme.active": "palettes.${theme.palette}"
+    },
+    "seeds": {
+        "active_palette": "theme.active.${petal.name}"
+    }
+}

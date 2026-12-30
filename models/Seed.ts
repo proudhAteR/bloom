@@ -21,3 +21,9 @@ export interface SeedDefinition {
     readonly origin: string;
     readonly petal?: string;
 }
+
+/** An absent selection needs no value. A broken selection fails only on dependent reads. */
+export type ComputedAvailability =
+    | { readonly state: "ready" }
+    | { readonly state: "absent" }
+    | { readonly state: "unavailable"; readonly reason: string };

@@ -156,3 +156,41 @@ describe("Computed paths", () => {
         expect(effective.read("view.active")).toBeNull();
     });
 });
+
+describe("Computed availability", () => {
+    test("supports renamed computed paths and contextual seeds", () => {
+        const effective = config({
+            selected: "work",
+            profiles: { work: { zed: { size: 14 } } },
+        });
+        const seeds = new SeedResolver(effective, [
+            { origin: "defaults", seeds: { current_profile: "profile.current.${petal.name}" } },
+        ], [{ origin: "defaults", computed: { "profile.current": "profiles.${selected}" } }]);
+
+        seeds.materialize();
+        expect(seeds.readPath("current_profile.size", "zed")).toBe(14);
+        expect(seeds.readPath("profile.current")).not.toBe(seeds.readPath("profiles.work"));
+    });
+
+    test("defers only reads that depend on an unavailable definition", () => {
+        const seeds = new SeedResolver(config({ field: "current", profile: { currentName: "work" } }), [
+            { origin: "defaults", seeds: { current_profile: "profile.${field}.${petal.name}" } },
+        ], [{ origin: "defaults", computed: { "profile.current": "profiles.${selected}" } }]);
+
+        seeds.materialize(() => ({ state: "unavailable", reason: "No such profile" }));
+        expect(seeds.readPath("profile.currentName")).toBe("work");
+        expect(seeds.readPath("current_profile")).toBeUndefined();
+        expect(() => seeds.readPath("current_profile.size", "zed")).toThrow("No such profile");
+        expect(() => seeds.readPath("profile.current[0]")).toThrow("No such profile");
+        expect(() => seeds.readPath("profiles.${selected}.zed")).toThrow("No such profile");
+        expect(() => seeds.readPath("labels.${profile.current.name}")).toThrow("No such profile");
+        expect(() => seeds.readPath("other.${absent}")).toThrow("Missing reference 'absent'");
+    });
+
+    test("rejects a saved destination even when the selection is absent", () => {
+        const seeds = new SeedResolver(config({ profile: { current: null } }), [], [
+            { origin: "defaults", computed: { "profile.current": "profiles.${selected}" } },
+        ]);
+        expect(() => seeds.materialize(() => ({ state: "absent" }))).toThrow("already defined");
+    });
+});

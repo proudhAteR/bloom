@@ -670,6 +670,22 @@ palette = 'old' # active palette
         expect(await Bun.file(settings).text()).toBe(originalSettings);
     });
 
+    test("peek exposes the computed parent without binding a petal or persisting defaults", async () => {
+        const palette = { ghostty: "Night" };
+        const saved = { theme: { palette: "night" }, palettes: { night: palette } };
+        const source = JSON.stringify(saved);
+        await Bun.write(configPath, source);
+
+        const parent = await runCli(["peek", "-q", "theme"]);
+        expect(parent.exitCode).toBe(0);
+        expect(JSON.parse(parent.stdout)).toEqual({ palette: "night", active: palette });
+        const unbound = await runCli(["peek", "-q", "active_palette"]);
+        expect(unbound.exitCode).toBe(0);
+        expect(unbound.stdout.trim()).toBe("undefined");
+        expect(JSON.parse((await runCli(["peek"])).stdout)).toEqual(saved);
+        expect(await Bun.file(configPath).text()).toBe(source);
+    });
+
     test("external petal files supply names and use the petal-scoped active_palette macro", async () => {
         const petalsDir = join(home, ".config", "bloom", "petals");
         const ghostty = join(cwd, "ghostty.conf");

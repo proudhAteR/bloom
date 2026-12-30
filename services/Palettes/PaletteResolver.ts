@@ -1,7 +1,10 @@
+import defaults from "../../config/default-seeds.json";
 import { JsonContent, type JsonObject, type JsonValue } from "../../models/Contents/JsonContent";
 import { EffectiveConfig } from "../../models/EffectiveConfig";
 import type { Palette, PaletteFile, PaletteMap } from "../../models/Palette";
+import type { ComputedAvailability } from "../../models/Seed";
 import { isRecord } from "../../utils/validation";
+import { SeedResolver } from "../SeedResolver";
 
 /**
  * Builds an effective read-only config view from a persisted Bloom config.
@@ -46,25 +49,37 @@ export class PaletteResolver {
         const data = structuredClone(original);
         const theme = isRecord(data.theme) ? data.theme : undefined;
 
-        if (theme && Object.hasOwn(theme, "active")) {
-            throw new TypeError(
-                "The Bloom config defines 'theme.active', which is computed from theme.palette and palettes. "
-                + "Remove the saved theme.active value and keep only the palette definitions and selection.",
-            );
-        }
-
         const palettes = this.combinePalettes(this.readInlinePalettes(data));
         const selection = this.readSelection(theme);
-        const effectivePalettes = this.clonePalettes(palettes);
+        data.palettes = this.clone(palettes) as JsonValue;
 
-        if (selection !== undefined) {
-            const selected = Object.hasOwn(palettes, selection) ? palettes[selection] : undefined;
-            if (theme && selected !== undefined) theme.active = structuredClone(selected);
-        }
-
-        data.palettes = effectivePalettes as JsonValue;
         const content = new JsonContent("effective-config", data, new ArrayBuffer(0));
-        return new EffectiveConfig(content);
+        const origin = "config/default-seeds.json";
+        const seeds = new SeedResolver(
+            content,
+            [{ origin, seeds: defaults.seeds }],
+            [{ origin, computed: defaults.computed }],
+        );
+        seeds.materialize(({ template, references }) => {
+            if (!template.startsWith("palettes.") || !references.includes("theme.palette")) {
+                return { state: "ready" };
+            }
+            return this.availabilty(selection, palettes);
+        });
+        return new EffectiveConfig(seeds);
+    }
+
+    /** Unrelated queries must still work when a selected palette has been removed. */
+    private availabilty(selection: string | undefined, palettes: PaletteMap): ComputedAvailability {
+        if (selection === undefined) return { state: "absent" };
+        if (Object.hasOwn(palettes, selection)) return { state: "ready" };
+
+        const names = Object.keys(palettes).sort();
+        const available = names.length ? `Defined palettes: ${names.join(", ")}.` : "No palettes are defined.";
+        return {
+            state: "unavailable",
+            reason: `Active palette '${selection}' is not defined in 'palettes'. ${available}`,
+        };
     }
 
     /** Combines inline and external palette definitions, rejecting duplicates. */
@@ -148,7 +163,7 @@ export class PaletteResolver {
     }
 
     /** Clones palette definitions without sharing mutable objects with the source. */
-    private clonePalettes(palettes: PaletteMap): PaletteMap {
+    private clone(palettes: PaletteMap): PaletteMap {
         return Object.fromEntries(
             Object.entries(palettes).map(([name, palette]) => [name, structuredClone(palette)]),
         );

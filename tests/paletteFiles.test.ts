@@ -129,13 +129,13 @@ describe("external palette files", () => {
             externalPalettes,
             configPath,
         ).resolve();
-        expect(externalOnly.readPath("theme.active.zed.${theme.variant}")).toBe(
+        expect(externalOnly.read("theme.active.zed.${theme.variant}")).toBe(
             "Catppuccin Mocha Italic",
         );
-        expect(externalOnly.readPath("palettes.${theme.palette}.ghostty")).toBe(
+        expect(externalOnly.read("palettes.${theme.palette}.ghostty")).toBe(
             "Catppuccin Mocha",
         );
-        expect(Object.keys(externalOnly.readPath("palettes") as Record<string, JsonValue>)).toEqual([
+        expect(Object.keys(externalOnly.read("palettes") as Record<string, JsonValue>)).toEqual([
             "catppuccin",
             "kanagawa",
         ]);
@@ -158,16 +158,16 @@ describe("external palette files", () => {
             externalPalettes,
             configPath,
         ).resolve();
-        expect(mixed.readPath("theme.active.zed.${theme.variant}")).toBe(
+        expect(mixed.read("theme.active.zed.${theme.variant}")).toBe(
             "Kanagawa Dragon",
         );
-        expect(mixed.readPath("palettes.catppuccin.ghostty")).toBe("Catppuccin Mocha");
-        expect(mixed.readPath("palettes.inline-only.ghostty")).toBe("Inline Ghostty");
-        expect(mixed.readPath("palettes.solarized.ghostty")).toBe("Solarized");
-        expect(mixed.readPath("palettes.${theme.palette}.ghostty")).toBe(
+        expect(mixed.read("palettes.catppuccin.ghostty")).toBe("Catppuccin Mocha");
+        expect(mixed.read("palettes.inline-only.ghostty")).toBe("Inline Ghostty");
+        expect(mixed.read("palettes.solarized.ghostty")).toBe("Solarized");
+        expect(mixed.read("palettes.${theme.palette}.ghostty")).toBe(
             "Kanagawa Dragon",
         );
-        expect(Object.keys(mixed.readPath("palettes") as Record<string, JsonValue>)).toEqual([
+        expect(Object.keys(mixed.read("palettes") as Record<string, JsonValue>)).toEqual([
             "inline-only",
             "solarized",
             "catppuccin",
