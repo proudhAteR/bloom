@@ -115,7 +115,7 @@ Current format-specific behavior:
 
 The subclass splits the source into a literal and its surrounding text. It passes these to the base constructor as an `AnnotationParts` object with named fields for `key`, `value`, `prefix` and `suffix`. Calling `render(value)` runs the subclass's `validate()` method and returns a new line. The original annotation stays unchanged.
 
-`ShellAnnotation` calls `findMarker(line, "#")` and keeps its assignment and literal patterns in the shell model. Its `ShellAnnotationParts` extends `AnnotationParts` with the pattern for the selected literal. Other formats can implement validation without regular expressions.
+`ShellAnnotation` calls `findMarker(line, "#")` and keeps its assignment and literal patterns in the shell model. Its `ShellAnnotationParts` extends `AnnotationParts` with the literal kind. This determines how `formatValue()` converts a mapped scalar to text and how `render()` validates it. Other formats can implement validation without regular expressions.
 
 ```ts
 const line = 'FONT_FAMILY="Mono"  # bloom:family';

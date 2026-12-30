@@ -85,15 +85,8 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
         if (!target) {
             throw new TypeError(`Unknown shell annotation '${key}'.`);
         }
-        if (
-            typeof input !== "string"
-            && typeof input !== "boolean"
-            && !(typeof input === "number" && Number.isFinite(input))
-        ) {
-            throw new TypeError(`Invalid value for shell annotation '${key}'.`);
-        }
 
-        const value = String(input);
+        const value = target.annotation.formatValue(input);
         target.line.text = target.annotation.render(value);
         target.value = value;
         return this;

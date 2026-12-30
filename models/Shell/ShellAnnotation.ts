@@ -1,8 +1,10 @@
 import { BloomAnnotation, type AnnotationParts } from "../BloomAnnotation";
 
-/** A shell literal carries the same validation rule through every render. */
+type ShellLiteralKind = "quoted" | "numeric" | "bare";
+
+/** The original literal determines how to format and validate every replacement. */
 interface ShellAnnotationParts extends AnnotationParts {
-    readonly allowed: RegExp;
+    readonly kind: ShellLiteralKind;
 }
 
 /**
@@ -25,11 +27,17 @@ export class ShellAnnotation extends BloomAnnotation {
         bare: /^[a-zA-Z0-9_.,:/@+-]+$/,
     } as const;
 
-    private readonly allowed: RegExp;
+    /** Keep enough significant digits for a double, without exponents or grouping. */
+    private static readonly decimal = new Intl.NumberFormat("en-US", {
+        useGrouping: false,
+        maximumSignificantDigits: 21,
+    });
 
-    private constructor({ allowed, ...parts }: ShellAnnotationParts) {
+    private readonly kind: ShellLiteralKind;
+
+    private constructor({ kind, ...parts }: ShellAnnotationParts) {
         super(parts);
-        this.allowed = allowed;
+        this.kind = kind;
         this.validate(this.value);
     }
 
@@ -61,7 +69,7 @@ export class ShellAnnotation extends BloomAnnotation {
             value: quote ? literal.slice(1, -1) : literal,
             prefix: prefix + quote,
             suffix: quote + suffix,
-            allowed: this.literalPattern(prefix, quote),
+            kind: this.literalKind(prefix, quote),
         });
     }
 
@@ -88,18 +96,35 @@ export class ShellAnnotation extends BloomAnnotation {
         return "";
     }
 
-    /** Selects one rule for both the original literal and all replacements. */
-    private static literalPattern(prefix: string, quote: string): RegExp {
-        const { quoted, numeric, bare } = this.patterns;
-        if (quote) return quoted;
+    /** Classifies the editable value once, using its original delimiters. */
+    private static literalKind(prefix: string, quote: string): ShellLiteralKind {
+        if (quote) return "quoted";
 
         // Bare words after $Name = can invoke a command. Only allow decimal numbers there.
-        return prefix.trimStart().startsWith("$") ? numeric : bare;
+        return prefix.trimStart().startsWith("$") ? "numeric" : "bare";
+    }
+
+    /**
+     * Converts a mapped scalar to text for {@link render}, which validates the literal.
+     * Only numeric inputs in unquoted dollar assignments need exponent expansion.
+     *
+     * @throws TypeError for non-finite numbers and unsupported input types.
+     */
+    public formatValue(input: unknown): string {
+        if (typeof input === "string" || typeof input === "boolean") return String(input);
+        if (typeof input !== "number" || !Number.isFinite(input)) {
+            throw new TypeError(`Invalid value for shell annotation '${this.key}'.`);
+        }
+
+        const text = String(input);
+        return this.kind === "numeric" && text.includes("e")
+            ? ShellAnnotation.decimal.format(input)
+            : text;
     }
 
     /** Accepts only literals that can be inserted without shell-specific escaping. */
     protected override validate(value: string): void {
-        if (typeof value !== "string" || !this.allowed.test(value))
+        if (typeof value !== "string" || !ShellAnnotation.patterns[this.kind].test(value))
             throw new TypeError(`Unsupported shell value for '${this.key}'.`);
     }
 }

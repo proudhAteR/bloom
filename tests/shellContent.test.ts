@@ -84,6 +84,29 @@ describe("ShellContent", () => {
         },
     );
 
+    test.each([
+        [1e-7, "0.0000001"],
+        [-1.25e-8, "-0.0000000125"],
+        [1e21, "1000000000000000000000"],
+        [Number.MIN_VALUE, "0." + "0".repeat(323) + "5"],
+        [Number.MAX_VALUE, "17976931348623157" + "0".repeat(292)],
+    ] as const)("renders %s as a decimal in an unquoted dollar assignment", (number, expected) => {
+        const content = document("$Size = 12 # bloom:size").set("size", number);
+        const rendered = SourceLines.join(content.read());
+        expect(rendered).toBe(`$Size = ${expected} # bloom:size`);
+        expect(content.read("size")).toBe(expected);
+        expect(Number(document(rendered).read("size"))).toBe(number);
+    });
+
+    test("keeps exponent strings and ordinary shell values subject to their original rules", () => {
+        const content = document('$A=1 # bloom:a\nB=2 # bloom:b\n$C="3" # bloom:c');
+        expect(() => content.set("a", "1e-7")).toThrow("Unsupported shell value");
+        content.set("a", "0.00000010").set("b", 1e-7).set("c", 1e-7);
+        expect(content.read("a")).toBe("0.00000010");
+        expect(content.read("b")).toBe("1e-7");
+        expect(content.read("c")).toBe("1e-7");
+    });
+
     test("rejects non-scalar and non-finite values without losing earlier edits", () => {
         const content = document("width=6 # bloom:width").set("width", 8);
         for (const input of [null, undefined, {}, [1], NaN, Infinity, -Infinity]) {
