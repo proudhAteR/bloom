@@ -147,6 +147,7 @@ Bloom keeps the quotes, spacing, markers and line endings. The unmarked `LINE_HE
 - For `set`, you can use one scope flag (`-l`, `-f`, `-g` or `-U`) and one export flag (`-x` or `-u`). Both are optional. Grouped and separate flags work, such as `-gx` and `-g -x`. Leave queries, erasures and other operations unmarked.
 - Put a space or tab before the marker and keep it at the end of the line. Keys are case-sensitive and may contain ASCII letters, digits, underscores, dots and hyphens. Dots are literal. A missing target or duplicate key stops the apply before Bloom writes any destination.
 - Map a string, finite number or boolean. Unquoted values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Only decimal numbers can be unquoted in dollar-prefixed assignments. Use matching single or double quotes for text containing spaces or `#`, or for an empty string.
+- Start each annotated setting at the beginning of the file or after an LF or CRLF line ending. A lone carriage return can leave the setting inside a shell comment, so Bloom rejects annotations that follow one.
 - Mark only standalone settings with a single literal value. Bloom checks one line at a time. It cannot detect surrounding multiline strings, continued commands or here-documents. Expansions, command substitutions and values requiring escaping are unsupported.
 
 ## Adding a format

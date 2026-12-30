@@ -25,7 +25,7 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
      * @param lines Source lines without the optional byte order mark.
      * @param snapshot Original bytes, including any byte order mark.
      * @param bom The original UTF-8 byte order mark, if present.
-     * @throws TypeError for duplicate keys or unsupported annotated expressions.
+     * @throws TypeError for duplicate keys, ambiguous line breaks or unsupported expressions.
      */
     public constructor(
         name: string,
@@ -39,11 +39,15 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
 
     /** Indexes annotated lines once, leaving all other source text untouched. */
     private collectAnnotations(): void {
-        for (const line of this.data) {
+        for (const [index, line] of this.data.entries()) {
             const annotation = ShellAnnotation.parse(line.text);
             if (!annotation) continue;
 
             const { key, value } = annotation;
+            // A lone CR can leave this text inside the previous shell comment.
+            if (this.data[index - 1]?.ending === "\r") {
+                throw new TypeError(`Shell annotation '${key}' follows a lone carriage return. Use LF or CRLF.`);
+            }
             if (this.targets.has(key)) {
                 throw new TypeError(`Duplicate shell annotation '${key}'.`);
             }

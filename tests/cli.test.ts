@@ -1259,6 +1259,7 @@ palette = 'old' # active palette
     test.each([
         ["COLOR=red", "blue", "Unknown shell annotation 'color'"],
         ["set -ge COLOR old # bloom:color", "blue", "Unsupported shell annotation 'color'"],
+        ["# disabled\rCOLOR=old # bloom:color\n", "blue", "Shell annotation 'color' follows a lone carriage return"],
         ["A=red # bloom:color\nB=blue # bloom:color", "blue", "Duplicate shell annotation 'color'"],
         ['COLOR="$OTHER" # bloom:color', "blue", "Unsupported shell value for 'color'"],
         ["COLOR=red # bloom:color", "$(cmd)", "Unsupported shell value for 'color'"],

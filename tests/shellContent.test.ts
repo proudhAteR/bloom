@@ -47,6 +47,20 @@ describe("ShellContent", () => {
         expect(SourceLines.join(content.read())).toBe(source);
     });
 
+    test.each(["# disabled", "OTHER=old", ""])(
+        "rejects an annotation after a lone carriage return following %j",
+        prefix => {
+            expect(() => document(prefix + "\rCOLOR=red # bloom:color\n"))
+                .toThrow("Shell annotation 'color' follows a lone carriage return");
+        },
+    );
+
+    test("preserves unrelated carriage returns and accepts markers after CRLF and LF", () => {
+        const source = "# progress\rstill running\r\nA=one # bloom:a\nB=two # bloom:b\r";
+        const content = document(source).set("a", "red").set("b", "blue");
+        expect(SourceLines.join(content.read())).toBe(source.replace("one", "red").replace("two", "blue"));
+    });
+
     test("rejects duplicate keys even when the variable names differ", () => {
         expect(() => document("FIRST=red # bloom:color\nSECOND=blue # bloom:color"))
             .toThrow("Duplicate shell annotation 'color'");
