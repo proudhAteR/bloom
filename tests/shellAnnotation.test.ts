@@ -23,6 +23,24 @@ describe("ShellAnnotation", () => {
         expect(font.render("Mono")).toBe("\tset -g -x\tFONT 'Mono'\t# bloom:font.face-1  ");
     });
 
+    test.each(["-g", "-lx", "-uf", "-U -x", "-x -g", "-u"])(
+        "preserves assignment flags %s",
+        flags => {
+            const line = `set ${flags} COLOR red # bloom:color`;
+            expect(ShellAnnotation.parse(line)?.render("blue")).toBe(line.replace("red", "blue"));
+        },
+    );
+
+    test.each(["-e", "-q", "-ge", "-g -q", "-zz", "-a", "-p", "-S", "-gl", "-x -u", "-gg"])(
+        "rejects non-assignment or conflicting flags %s only on marked lines",
+        flags => {
+            const line = `set ${flags} COLOR red`;
+            expect(ShellAnnotation.parse(line)).toBeUndefined();
+            expect(() => ShellAnnotation.parse(line + " # bloom:color"))
+                .toThrow("Unsupported shell annotation 'color'");
+        },
+    );
+
     test("supports empty quoted values and quoted hex colors", () => {
         const color = ShellAnnotation.parse('COLOR="" # bloom:color')!;
         expect(color.value).toBe("");

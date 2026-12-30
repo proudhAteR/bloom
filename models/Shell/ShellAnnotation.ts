@@ -16,7 +16,9 @@ export class ShellAnnotation extends BloomAnnotation {
         // A space after NAME= can put the next word in command position.
         assignment: /^[ \t]*[A-Za-z_]\w*=/,
         variable: /^[ \t]*\$[A-Za-z_]\w*[ \t]*=[ \t]*/,
-        setting: /^[ \t]*set[ \t]+(?:-[a-zA-Z]+[ \t]+)*[A-Za-z_]\w*[ \t]+/,
+        setting: /^[ \t]*set[ \t]+((?:-[a-zA-Z]+[ \t]+)*)[A-Za-z_]\w*[ \t]+/,
+        // At most one scope and one export mode, in either order.
+        settingFlags: /^(?:[lfgU][xu]?|[xu][lfgU]?)?$/,
 
         quoted: /^[a-zA-Z0-9_.,:/#@+ -]*$/,
         numeric: /^-?\d+(?:\.\d+)?$/,
@@ -65,10 +67,16 @@ export class ShellAnnotation extends BloomAnnotation {
 
     /** Matches a complete assignment or setting prefix, including indentation. */
     private static findPrefix(source: string): string | undefined {
-        const { assignment, variable, setting } = this.patterns;
-        return assignment.exec(source)?.[0]
-            ?? variable.exec(source)?.[0]
-            ?? setting.exec(source)?.[0];
+        const { assignment, variable, setting, settingFlags } = this.patterns;
+        const prefix = assignment.exec(source) ?? variable.exec(source);
+        if (prefix) return prefix[0];
+
+        const match = setting.exec(source);
+        if (!match) return undefined;
+
+        // Check grouped and separate flags together without changing the prefix.
+        const flags = match[1]!.replace(/[- \t]/g, "");
+        return settingFlags.test(flags) ? match[0] : undefined;
     }
 
     /** Keeps a matching pair of single or double quotes outside the editable value. */
