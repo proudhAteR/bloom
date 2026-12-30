@@ -36,10 +36,15 @@ export abstract class FileContent<TData, TPath = string, TValue = unknown> {
      */
     public readonly snapshot: ArrayBuffer;
 
-    protected constructor(name: string, public data: TData, snapshot: ArrayBuffer) {
+    protected constructor(name: string, protected readonly document: TData, snapshot: ArrayBuffer) {
         this.name = sanitizeFileName(name);
         this.tmp = this.path("tmp");
         this.snapshot = snapshot;
+    }
+
+    /** The parsed document. Indexed formats can return a snapshot to protect their internal references. */
+    public get data(): TData {
+        return this.document;
     }
 
     private get file(): BunFile {

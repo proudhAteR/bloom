@@ -75,6 +75,21 @@ describe("ShellEditor", () => {
         expect(await readdir(petalTempPath(app))).toEqual([]);
     });
 
+    test("edits the indexed lines even if a caller changes a returned snapshot", async () => {
+        const original = "A=one # bloom:a\n# keep this comment\n";
+        await writeFile(source, original);
+        const content = await editor.clone(source, app);
+        try {
+            content.read().shift();
+            content.data[0]!.ending = "";
+            await content.set("a", "red").apply(content.tmp);
+            expect(await readFile(content.tmp, "utf8")).toBe(original.replace("one", "red"));
+            expect(await readFile(source, "utf8")).toBe(original);
+        } finally {
+            await content.cleanup();
+        }
+    });
+
     test("failed edits leave both the destination and working file unchanged", async () => {
         const original = "set -g COLOR red # bloom:color\n";
         await writeFile(source, original);

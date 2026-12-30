@@ -6,6 +6,11 @@ export interface SourceLine {
 
 /** Splits and joins source text while preserving exact line endings. */
 export class SourceLines {
+    /** Copies both the array and its editable lines, preserving text and line endings. */
+    public static copy(lines: readonly SourceLine[]): SourceLine[] {
+        return lines.map(({ text, ending }) => ({ text, ending }));
+    }
+
     /**
      * Splits source text into lines without normalizing line endings.
      *

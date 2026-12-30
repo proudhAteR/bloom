@@ -33,19 +33,24 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
         snapshot: ArrayBuffer,
         private readonly bom = "",
     ) {
-        super(name, lines, snapshot);
+        super(name, SourceLines.copy(lines), snapshot);
         this.collectAnnotations();
+    }
+
+    /** A detached snapshot so callers cannot remove or change lines held by the index. */
+    public override get data(): SourceLine[] {
+        return SourceLines.copy(this.document);
     }
 
     /** Indexes annotated lines once, leaving all other source text untouched. */
     private collectAnnotations(): void {
-        for (const [index, line] of this.data.entries()) {
+        for (const [index, line] of this.document.entries()) {
             const annotation = ShellAnnotation.parse(line.text);
             if (!annotation) continue;
 
             const { key, value } = annotation;
             // A lone CR can leave this text inside the previous shell comment.
-            if (this.data[index - 1]?.ending === "\r") {
+            if (this.document[index - 1]?.ending === "\r") {
                 throw new TypeError(`Shell annotation '${key}' follows a lone carriage return. Use LF or CRLF.`);
             }
             if (this.targets.has(key)) {
@@ -59,7 +64,7 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
      * Reads the current lines or the literal associated with a marker.
      *
      * @param key An optional annotation key. Dots are part of the key.
-     * @returns All lines when omitted, or the current value without quotes.
+     * @returns A copy of all lines when omitted, or the current value without quotes.
      * Missing keys return undefined.
      */
     public override read(): SourceLine[];
@@ -98,6 +103,6 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
      */
     public override async apply(file: BunFile | string): Promise<void> {
         const destination = typeof file === "string" ? fileFromPath(file) : file;
-        await Bun.write(destination, this.bom + SourceLines.join(this.data));
+        await Bun.write(destination, this.bom + SourceLines.join(this.document));
     }
 }

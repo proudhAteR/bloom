@@ -94,7 +94,7 @@ Validation uses a small set of guards in `utils/validation.ts`: a petal is eithe
 
 Bloom separates **what a file contains** from **how it is read and cloned**:
 
-- **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `read()`, `set()`, `apply()`, `cleanup()`, and `backup()`. Subclasses implement format-specific parsing results, field updates, and serialization while preserving comments and formatting as far as the format allows.
+- **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `read()`, `set()`, `apply()`, `cleanup()`, and `backup()`. Subclasses implement format-specific parsing results, field updates, and serialization while preserving comments and formatting as far as the format allows. The `data` getter exposes the parsed document by default. Indexed formats can override it to return a copy. Use `set()` to change values.
 - **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements `clone()`. Each editor implements `parse()` to validate the file and return its content. Once parsing succeeds, `clone()` writes the exact snapshot bytes to the temporary working file.
 - **`SourceLines`** (`models/SourceLines.ts`) splits and rejoins source text while preserving original line endings.
 - **`PetalBatch`** owns editor selection and the stage/commit lifecycle.
@@ -161,7 +161,7 @@ try {
 
 `ShellEditor` captures the original bytes once. It rejects invalid UTF-8 and keeps any byte order mark separate so the first line can carry a marker. `ShellContent` indexes each annotation by its exact, case-sensitive key. Duplicate keys and unsupported annotated expressions fail before `clone()` creates the temporary file.
 
-- `read()` exposes the current lines. Use `set()` for edits so the annotation index stays in sync.
+- `read()` and `data` each return a copy of the current shell lines. Editing that copy leaves the document unchanged. Use `set()` for edits and read again to see the result.
 - `read(key)` returns the current unquoted text or `undefined` for a missing key.
 - `set(key, value)` accepts strings, booleans and finite numbers. It converts the value to text and validates it against the original literal's quoting rules before changing the line. A missing key or invalid value throws and leaves previous edits intact.
 - `apply(file)` writes to the supplied destination. Passing `content.tmp` keeps the source file untouched. The snapshot always holds the original bytes.

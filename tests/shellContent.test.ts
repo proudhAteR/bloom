@@ -36,6 +36,26 @@ describe("ShellContent", () => {
         expect(new TextDecoder().decode(content.snapshot)).toBe(source);
     });
 
+    test("isolates the annotation index from constructor input and public line snapshots", () => {
+        const source = "A=one # bloom:a\r\nB=two # bloom:b\n";
+        const lines = SourceLines.split(source);
+        const content = new ShellContent("example", lines, new TextEncoder().encode(source).buffer);
+        const before = content.read();
+
+        lines[0]!.ending = "";
+        lines.pop();
+        content.read().shift();
+        content.data[0]!.text = "removed";
+        content.data.reverse();
+        expect(Reflect.set(content, "data", [])).toBe(false);
+        expect(SourceLines.join(content.read())).toBe(source);
+
+        content.set("a", "red").set("b", "blue");
+        expect(content.read("a")).toBe("red");
+        expect(SourceLines.join(before)).toBe(source);
+        expect(SourceLines.join(content.data)).toBe("A=red # bloom:a\r\nB=blue # bloom:b\n");
+    });
+
     test("repeated edits preserve quotes, whitespace, comments and the original marker", () => {
         const source = "\tCOLOR='red'  # bloom:color\t\r\n# COLOR=ignored # bloom:color";
         const content = document(source);
