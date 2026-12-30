@@ -172,7 +172,9 @@ Match `to` to exactly one trailing marker in the destination. For example, `"to"
 
 ### Unsupported shell annotation or value
 
-Use a single supported literal, such as `COLOR=blue # bloom:color` or `set -g COLOR "blue" # bloom:color`. Check both the existing literal and the replacement. If a value contains spaces or a leading hash, quote the existing literal in the file. Bloom keeps those quotes. Expressions, substitutions, objects, arrays and `null` cannot be mapped. See [Shell](./supported-formats.md#shell).
+Check the [supported lines for your shell](./supported-formats.md#supported-lines). Use a single literal, such as `COLOR=blue # bloom:color` in Bash or `set -g COLOR "blue" # bloom:color` in Fish. If a Fish assignment repeats a flag, remove the duplicate before applying again.
+
+Check both the existing literal and the replacement. If a value contains spaces or a leading hash, quote the existing literal in the file. Bloom keeps those quotes. Expressions, substitutions, objects, arrays and `null` cannot be mapped.
 
 ### Invalid JSON, JSONC, or TOML syntax
 

@@ -104,7 +104,7 @@ Use `"format": "shell"` to update individual values in an existing UTF-8 shell f
 
 ### Map a font setting
 
-Suppose a script reads its settings from `~/.config/example/theme.sh`. Mark the font family and size in that file. Leave other settings unmarked.
+Suppose a Bash script reads its settings from `~/.config/example/theme.sh`. Mark the font family and size in that file. Leave other settings unmarked.
 
 ```sh
 FONT_FAMILY="Mono"  # bloom:family
@@ -138,15 +138,20 @@ Bloom keeps the quotes, spacing, markers and line endings. The unmarked `LINE_HE
 
 ### Supported lines
 
-| Form | Example |
-| --- | --- |
-| Assignment with no spaces around `=` | `SIZE=12  # bloom:size` |
-| `set` assignment | `set -g SIZE 12  # bloom:size` |
-| Dollar-prefixed assignment | `$Size = 12  # bloom:size` |
+Choose the assignment syntax your shell uses. Bloom matches the text of each marked line without detecting the shell. For example, `set SIZE 12` assigns a variable in Fish but changes positional parameters in Bash.
 
-- For `set`, you can use one scope flag (`-l`, `-f`, `-g` or `-U`) and one export flag (`-x` or `-u`). Both are optional. Grouped and separate flags work, such as `-gx` and `-g -x`. Leave queries, erasures and other operations unmarked.
+| Shell | Example | Rule |
+| --- | --- | --- |
+| Bash, Zsh, POSIX sh | `SIZE=12  # bloom:size` | Keep `=` next to the name and value. |
+| Fish | `set -g SIZE 12  # bloom:size` | Use `set` with a single value and optional scope and export flags. |
+| PowerShell | `$Size = 12  # bloom:size` | Use a dollar-prefixed name. Quote text and leave only decimal numbers unquoted. |
+
+**Fish flags.** Bloom accepts at most one scope flag (`-l`, `-f`, `-g` or `-U`) and one export flag (`-x` or `-u`). You can group them (`-gx`) or separate them (`-g -x`). Bloom rejects repeated flags such as `-g -g` and `-xx` even when Fish accepts them. Leave queries (`-q`), erasures (`-e`), appends (`-a`) and prepends (`-p`) unmarked.
+
+### Markers and values
+
 - Put a space or tab before the marker and keep it at the end of the line. Keys are case-sensitive and may contain ASCII letters, digits, underscores, dots and hyphens. Dots are literal. A missing target or duplicate key stops the apply before Bloom writes any destination.
-- Map a string, finite number or boolean. Unquoted values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Only decimal numbers can be unquoted in dollar-prefixed assignments. Use matching single or double quotes for text containing spaces or `#`, or for an empty string.
+- Map a string, finite number or boolean. Unquoted values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Use matching single or double quotes for text containing spaces or `#`, or for an empty string.
 - For an unquoted dollar-prefixed assignment, Bloom writes the number `1e-7` as `0.0000001`. If you map a string, supply the decimal digits directly, such as `"0.0000001"`.
 - Start each annotated setting at the beginning of the file or after an LF or CRLF line ending. A lone carriage return can leave the setting inside a shell comment, so Bloom rejects annotations that follow one.
 - Mark only standalone settings with a single literal value. Bloom checks one line at a time. It cannot detect surrounding multiline strings, continued commands or here-documents. Expansions, command substitutions and values requiring escaping are unsupported.

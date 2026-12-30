@@ -134,9 +134,9 @@ A marker starts with a space or tab followed by `# bloom:key` at the end of the 
 
 | Example | Supported form |
 | --- | --- |
-| `FONT_SIZE=12  # bloom:size` | A single assignment with no spaces around `=`. A space after `=` can put the next word in command position. |
-| `set -g FONT_SIZE 12  # bloom:size` | `set` with optional [scope and export flags](./supported-formats.md#supported-lines), a variable name and one literal. |
-| `$FontSize = 12  # bloom:size` | A dollar-prefixed variable with optional spacing around `=`. Quote text here because bare words can invoke commands. Only decimal numbers may be unquoted. |
+| `FONT_SIZE=12  # bloom:size` | Bash, Zsh and POSIX sh use a single assignment with no spaces around `=`. A space after `=` can put the next word in command position. |
+| `set -g FONT_SIZE 12  # bloom:size` | Fish uses `set` with optional [scope and export flags](./supported-formats.md#supported-lines), a variable name and one literal. |
+| `$FontSize = 12  # bloom:size` | PowerShell uses a dollar-prefixed variable with optional spacing around `=`. Bloom accepts only decimal numbers unquoted because bare words can invoke commands. |
 
 The same check applies to the original literal and each replacement. Bare values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Matching single or double quotes also allow spaces, `#` and the empty string. For example, use `COLOR="#123456" # bloom:accent` for a hex color with a leading hash.
 
