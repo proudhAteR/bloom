@@ -1,5 +1,5 @@
 import { escapePath } from "dot-prop";
-import { readConfigPath } from "../utils/configPath";
+import { ConfigPathResolver } from "../services/ConfigPathResolver";
 import { isRecord } from "../utils/validation";
 import type { JsonContent, JsonValue } from "./Contents/JsonContent";
 
@@ -12,7 +12,11 @@ import type { JsonContent, JsonValue } from "./Contents/JsonContent";
  * for configs without a palette selection.
  */
 export class EffectiveConfig {
-    public constructor(private readonly content: JsonContent) { }
+    private readonly paths: ConfigPathResolver;
+
+    public constructor(private readonly content: JsonContent) {
+        this.paths = new ConfigPathResolver(content);
+    }
 
     /**
      * Reads a static or interpolated config path from the effective view.
@@ -38,7 +42,7 @@ export class EffectiveConfig {
         const resolvedPath = petalName === undefined ? path : this.petalPath(path, petalName);
         let value: JsonValue | undefined;
         try {
-            value = readConfigPath(this.content, resolvedPath);
+            value = this.paths.read(resolvedPath);
         } catch (error) {
             const missing = this.usesActivePalette(resolvedPath) ? this.activePaletteError() : undefined;
             if (missing) throw new TypeError(missing, { cause: error });

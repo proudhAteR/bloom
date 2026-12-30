@@ -22,6 +22,7 @@ models/
   BloomConfig.ts            Config, petal, mapping, and format types
   EffectiveConfig.ts        Read-only effective config view, petal-scoped active_palette macro, and active-palette diagnostics
   Palette.ts                Palette definitions and loaded palette file types
+  Seed.ts                   Seed definitions and source types
   Contents/
     FileContent.ts          Abstract base for editable documents
     JsonContent.ts          JSON/JSONC document model
@@ -32,20 +33,23 @@ models/
   Shell/
     ShellAnnotation.ts      Inline shell markers and literal validation
 services/
-  PaletteLoader.ts          Optional external palette file loader
-  PaletteResolver.ts        Builds combined palettes and computed theme.active
-  PetalLoader.ts            Optional external petal file loader
-  PetalResolver.ts          Combines inline and external petals with duplicate checks
-  PetalBatch.ts             Stage, commit, and clean up a multi-petal apply
+  ConfigPathResolver.ts     ${...} interpolation for config paths
+  SeedResolver.ts           Scoped seed lookups and computed paths
   Editors/
     FileEditor.ts           Abstract base that parses and clones files
     JsonEditor.ts           Bun.JSONC parser -> JsonContent
     GhosttyEditor.ts        Line parser -> GhosttyContent
     ShellEditor.ts          UTF-8 shell source -> ShellContent
     TomlEditor.ts           TOML parser -> TomlContent
+  Palettes/
+    PaletteLoader.ts        Loads external palette files
+    PaletteResolver.ts      Combines palettes and computes theme.active
+  Petals/
+    PetalBatch.ts           Stages, commits and cleans up a multi-petal apply
+    PetalLoader.ts          Loads external petal files
+    PetalResolver.ts        Combines inline and external petals and checks for duplicates
 utils/
   cli.ts                    ASCII banner/menu, color, error reporting
-  configPath.ts             ${...} interpolation for config paths
   file.ts                   ~ expansion, paths, config/palette/petal paths, seeding, editor spawn
   ghostty.ts                Ghostty line parser
   validation.ts             Config and petal validation
@@ -88,7 +92,7 @@ Every real command creates a `Bloom` instance with `Bloom.create()`:
 6. `PetalBatch.commit()` writes each petal's `previous.<extension>` backup from its captured snapshot and then copies the working file to the destination, in config order.
 7. The batch cleans up its working files in a `finally` block. After a successful batch, Bloom saves only the requested overrides from the original config clone. A separate `finally` block cleans up the config clone.
 
-Validation uses a small set of guards in `utils/validation.ts`: a petal is either completely blank or a configured petal with non-blank `name` and `path`, a valid optional `format`, and at least one mapping with non-blank `from` and `to`. Palette and petal loading, shape validation, duplicate checks, and active-palette lookup diagnostics live in `services/PaletteLoader.ts`, `services/PaletteResolver.ts`, `services/PetalLoader.ts`, `services/PetalResolver.ts`, and `models/EffectiveConfig.ts`.
+Validation uses a small set of guards in `utils/validation.ts`: a petal is either completely blank or a configured petal with non-blank `name` and `path`, a valid optional `format`, and at least one mapping with non-blank `from` and `to`. Palette and petal loading, shape validation, duplicate checks, and active-palette lookup diagnostics live in `services/Palettes/PaletteLoader.ts`, `services/Palettes/PaletteResolver.ts`, `services/Petals/PetalLoader.ts`, `services/Petals/PetalResolver.ts`, and `models/EffectiveConfig.ts`.
 
 ## The content/editor model
 
@@ -173,7 +177,7 @@ To teach Bloom a new config format:
 1. **Add the format name.** Add the string literal to `PetalFormat` in `models/BloomConfig.ts`. The CLI requires a separate editor registration in step 4.
 2. **Create the content model.** Add `models/Contents/<Name>Content.ts` extending `FileContent`, implementing `read`, `set`, and `apply`, plus any parser helper under `utils/`. Decide how it handles comments, value types, and formatting.
 3. **Create the editor.** Add `services/Editors/<Name>Editor.ts` extending `FileEditor` and implement `parse(source, app)` to capture the snapshot, parse it, and return your content class.
-4. **Register the editor and extension.** Import it into the `editors` map in `services/PetalBatch.ts`, and update `PetalBatch.ext()` if the format should be inferred from a new extension. If multiple extensions map to it, handle that there (`.jsonc` currently maps to `json`).
+4. **Register the editor and extension.** Import it into the `editors` map in `services/Petals/PetalBatch.ts`, and update `PetalBatch.ext()` if the format should be inferred from a new extension. If multiple extensions map to it, handle that there (`.jsonc` currently maps to `json`).
 5. **Add tests.** Follow the existing tests: unit tests for the content/editor in `tests/`, and a CLI-level case in `tests/cli.test.ts` that runs `apply` in an isolated `HOME`/`TMPDIR`.
 6. **Update docs.** Add a section to [Supported formats](./supported-formats.md).
 

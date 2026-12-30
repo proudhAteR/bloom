@@ -1,0 +1,158 @@
+import { describe, expect, test } from "bun:test";
+import { JsonContent, type JsonObject } from "../models/Contents/JsonContent";
+import type { SeedMap } from "../models/Seed";
+import { SeedResolver } from "../services/SeedResolver";
+
+function config(data: JsonObject = {}) {
+    return new JsonContent("effective", data, new ArrayBuffer(0));
+}
+
+function resolver(data: JsonObject, seeds: SeedMap) {
+    return new SeedResolver(config(data), [{ origin: "config.json", seeds }]);
+}
+
+describe("Seed lookup", () => {
+    test("selects a font per petal without leaking context across reads", () => {
+        const seeds = resolver({
+            font: { face: "Lilex" },
+            fonts: {
+                Lilex: {
+                    zed: { features: { liga: true } },
+                    ghostty: { features: "liga" },
+                },
+            },
+        }, { active_font: "fonts.${font.face}.${petal.name}" });
+
+        expect(seeds.readPath("active_font.features", "zed")).toEqual({ liga: true });
+        expect(seeds.readPath("active_font.features", "ghostty")).toBe("liga");
+        expect(seeds.readPath("active_font.features")).toBeUndefined();
+        expect(seeds.readPath("active_font.features", "zed")).toEqual({ liga: true });
+    });
+
+    test("matches only the whole leading name and preserves typed values and suffixes", () => {
+        const values = [false, null, 0, 2.5, "", "${raw}", { "a.b": "literal" }, ["one"]];
+        const seeds = resolver({
+            values, index: 1, list_extra: "ordinary", nested: { list: 3 },
+        }, { list: "values" });
+
+        expect(seeds.readPath("list")).toEqual(values);
+        values.forEach((value, index) => expect(seeds.readPath(`list[${index}]`)).toEqual(value));
+        expect(seeds.readPath("list[${index}]")).toBeNull();
+        expect(seeds.readPath("list[6].a\\.b")).toBe("literal");
+        expect(seeds.readPath("list_extra")).toBe("ordinary");
+        expect(seeds.readPath("nested.list")).toBe(3);
+        expect(seeds.readPath("values[${index}]")).toBeNull();
+    });
+
+    test.each(["night.v2", "app[0]", "a\\b", "${another}"])(
+        "keeps the petal name %s literal and reads suffix selectors from the root",
+        name => {
+            const seeds = resolver({
+                petal: { name: "variant" },
+                apps: { [name]: { variant: "found" } },
+            }, { app: "apps.${ petal.name }" });
+            expect(seeds.readPath("app.${petal.name}", name)).toBe("found");
+        },
+    );
+
+    test("does not require context for escaped placeholders", () => {
+        const seeds = resolver({ items: { "${petal.name}": 1 } }, { item: "items.\\${petal\\.name}" });
+        expect(seeds.readPath("item")).toBe(1);
+    });
+
+    test("distinguishes static misses, absent petal entries and failed dynamic selections", () => {
+        const seeds = resolver({
+            selected: "night", presets: { night: {} }, missing: "nope",
+        }, {
+            profile: "presets.${selected}", app: "presets.${petal.name}", absent: "presets.${missing}",
+        });
+
+        expect(seeds.readPath("profile.missing")).toBeUndefined();
+        expect(seeds.readPath("app", "unknown")).toBeUndefined();
+        expect(seeds.readPath("profile.toString")).toBeUndefined();
+        expect(() => seeds.readPath("profile.${missing}")).toThrow("presets.night.nope");
+        expect(() => seeds.readPath("absent.field")).toThrow(
+            "Seed 'absent' from 'config.json' using 'presets.${missing}'",
+        );
+    });
+
+    test("isolates overrides and local-only seeds while retaining global defaults", () => {
+        const seeds = new SeedResolver(config({ colors: { base: "blue", editor: "purple" } }), [
+            { origin: "config.json", seeds: { accent: "colors.base" } },
+            { origin: "zed.json", petal: "zed", seeds: { accent: "colors.editor", local: "colors.base" } },
+            { origin: "fish.json", petal: "fish", seeds: { local: "colors.editor" } },
+        ]);
+        expect(seeds.readPath("accent", "zed")).toBe("purple");
+        expect(seeds.readPath("accent", "fish")).toBe("blue");
+        expect(seeds.readPath("accent")).toBe("blue");
+        expect(seeds.readPath("local", "zed")).toBe("blue");
+        expect(seeds.readPath("local", "fish")).toBe("purple");
+        expect(seeds.readPath("local")).toBeUndefined();
+    });
+
+    test("copies the declarations and evaluates only used selectors", () => {
+        const definitions = { choice: "selected", unused: "items.${missing}" };
+        const seeds = resolver({ selected: "a" }, definitions);
+        definitions.choice = "other";
+        expect(seeds.readPath("choice")).toBe("a");
+        expect(() => seeds.readPath("unused")).toThrow("Missing reference 'missing'");
+    });
+});
+
+describe("Seed validation", () => {
+    test.each(["", "a.b", "bad name", "0name", "a[0]", "__proto__", "constructor", "prototype"])(
+        "rejects invalid or unsafe names (%s)",
+        name => expect(() => resolver({}, { [name]: "value" })).toThrow("config.json"),
+    );
+
+    test.each([" ", "items.${", "items.${a.${b}}"])("rejects malformed definitions (%s)", template => {
+        expect(() => resolver({}, { bad: template })).toThrow("Invalid seed 'bad' in 'config.json'");
+    });
+
+    test("reports both origins for a duplicate in one scope", () => {
+        expect(() => new SeedResolver(config(), [
+            { origin: "first", seeds: { accent: "color" } },
+            { origin: "second", seeds: { accent: "other" } },
+        ])).toThrow("Duplicate seed 'accent' in 'first' and 'second'");
+    });
+
+    test("rejects chains, self references and cycles regardless of registration order", () => {
+        expect(() => resolver({}, { a: "a" })).toThrow("cannot reference seed 'a'");
+        expect(() => resolver({}, { a: "b[0]", b: "items" })).toThrow("cannot reference seed 'b'");
+        expect(() => resolver({}, { b: "items", a: "b.field" })).toThrow("cannot reference seed 'b'");
+        expect(() => resolver({}, { a: "b", b: "a" })).toThrow("cannot reference seed 'b'");
+        expect(() => new SeedResolver(config(), [
+            { origin: "zed", petal: "zed", seeds: { local: "shared" } },
+            { origin: "global", seeds: { shared: "items" } },
+        ])).toThrow("cannot reference seed 'shared'");
+    });
+});
+
+describe("Computed paths", () => {
+    test("populates only the effective clone and supports parent reads and selectors", () => {
+        const persisted = { font: { face: "Mono" }, fonts: { Mono: { variant: "regular" } }, sizes: { regular: 13 } };
+        const effective = config(structuredClone(persisted));
+        const seeds = new SeedResolver(effective, [
+            { origin: "test", seeds: { size: "sizes.${font.active.variant}" } },
+        ], [{ origin: "defaults", computed: { "font.active": "fonts.${font.face}" } }]);
+
+        seeds.materialize();
+        expect(seeds.readPath("font")).toEqual({ face: "Mono", active: { variant: "regular" } });
+        expect(seeds.readPath("size")).toBe(13);
+        expect(seeds.readPath("font.active")).not.toBe(seeds.readPath("fonts.Mono"));
+        expect(persisted.font).toEqual({ face: "Mono" });
+    });
+
+    test("leaves an absent static source absent without creating a parent", () => {
+        const seeds = new SeedResolver(config(), [], [{ origin: "test", computed: { "view.active": "missing" } }]);
+        seeds.materialize();
+        expect(seeds.readPath("view")).toBeUndefined();
+    });
+
+    test("refuses to overwrite a saved null value", () => {
+        const effective = config({ view: { active: null }, value: 1 });
+        const seeds = new SeedResolver(effective, [], [{ origin: "test", computed: { "view.active": "value" } }]);
+        expect(() => seeds.materialize()).toThrow("already defined");
+        expect(effective.read("view.active")).toBeNull();
+    });
+});
