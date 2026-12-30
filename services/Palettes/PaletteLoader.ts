@@ -1,9 +1,9 @@
 import { printParseErrorCode, parse, type ParseError } from "jsonc-parser";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { JsonValue } from "../models/Contents/JsonContent";
-import type { PaletteFile } from "../models/Palette";
-import { isRecord } from "../utils/validation";
+import type { JsonValue } from "../../models/Contents/JsonContent";
+import type { PaletteFile } from "../../models/Palette";
+import { isRecord } from "../../utils/validation";
 
 /**
  * Loads optional one-palette JSON files from a directory.

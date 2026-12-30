@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
-import { PaletteResolver } from "../services/PaletteResolver";
+import { PaletteResolver } from "../services/Palettes/PaletteResolver";
 
 function config(data: JsonValue) {
     return new JsonContent("config", data, new ArrayBuffer(0));

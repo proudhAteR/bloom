@@ -4,11 +4,11 @@ import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
 import type { EffectiveConfig } from "./models/EffectiveConfig";
 import { JsonEditor } from "./services/Editors/JsonEditor";
-import { PaletteLoader } from "./services/PaletteLoader";
-import { PaletteResolver } from "./services/PaletteResolver";
-import { PetalLoader } from "./services/PetalLoader";
-import { PetalResolver } from "./services/PetalResolver";
-import { PetalBatch, type ResolvedMapping } from "./services/PetalBatch";
+import { PaletteLoader } from "./services/Palettes/PaletteLoader";
+import { PaletteResolver } from "./services/Palettes/PaletteResolver";
+import { PetalLoader } from "./services/Petals/PetalLoader";
+import { PetalResolver } from "./services/Petals/PetalResolver";
+import { PetalBatch, type ResolvedMapping } from "./services/Petals/PetalBatch";
 import * as fh from "./utils/file";
 import { isBlankPetal, isBloomConfig, isConfiguredPetal, isPetalList } from "./utils/validation";
 

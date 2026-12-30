@@ -1,6 +1,6 @@
-import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
-import type { Petal, PetalFile } from "../models/BloomConfig";
-import { isConfiguredPetal, isRecord } from "../utils/validation";
+import { JsonContent, type JsonObject, type JsonValue } from "../../models/Contents/JsonContent";
+import type { Petal, PetalFile } from "../../models/BloomConfig";
+import { isConfiguredPetal, isRecord } from "../../utils/validation";
 
 /**
  * Combines inline petals with optional external petal files into a clone of the

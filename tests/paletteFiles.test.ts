@@ -13,8 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
-import { PaletteLoader } from "../services/PaletteLoader";
-import { PaletteResolver } from "../services/PaletteResolver";
+import { PaletteLoader } from "../services/Palettes/PaletteLoader";
+import { PaletteResolver } from "../services/Palettes/PaletteResolver";
 
 let root: string;
 

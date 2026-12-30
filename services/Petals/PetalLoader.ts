@@ -1,9 +1,9 @@
 import { printParseErrorCode, parse, type ParseError } from "jsonc-parser";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PetalFile } from "../models/BloomConfig";
-import type { JsonValue } from "../models/Contents/JsonContent";
-import { isConfiguredPetal, isRecord } from "../utils/validation";
+import type { PetalFile } from "../../models/BloomConfig";
+import type { JsonValue } from "../../models/Contents/JsonContent";
+import { isConfiguredPetal, isRecord } from "../../utils/validation";
 
 /**
  * Loads optional one-petal JSON files from a directory.

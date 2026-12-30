@@ -1,7 +1,7 @@
-import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
-import { EffectiveConfig } from "../models/EffectiveConfig";
-import type { Palette, PaletteFile, PaletteMap } from "../models/Palette";
-import { isRecord } from "../utils/validation";
+import { JsonContent, type JsonObject, type JsonValue } from "../../models/Contents/JsonContent";
+import { EffectiveConfig } from "../../models/EffectiveConfig";
+import type { Palette, PaletteFile, PaletteMap } from "../../models/Palette";
+import { isRecord } from "../../utils/validation";
 
 /**
  * Builds an effective read-only config view from a persisted Bloom config.

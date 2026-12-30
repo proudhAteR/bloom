@@ -3,8 +3,8 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
-import { PetalLoader } from "../services/PetalLoader";
-import { PetalResolver } from "../services/PetalResolver";
+import { PetalLoader } from "../services/Petals/PetalLoader";
+import { PetalResolver } from "../services/Petals/PetalResolver";
 
 let root: string;
 

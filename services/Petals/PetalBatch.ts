@@ -1,13 +1,13 @@
 import { realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
-import type { Petal } from "../models/BloomConfig";
-import type { FileContent } from "../models/Contents/FileContent";
-import type { JsonValue } from "../models/Contents/JsonContent";
-import { fileFromPath, petalBackupPath, resolveFilePath } from "../utils/file";
-import { GhosttyEditor } from "./Editors/GhosttyEditor";
-import { JsonEditor } from "./Editors/JsonEditor";
-import { ShellEditor } from "./Editors/ShellEditor";
-import { TomlEditor } from "./Editors/TomlEditor";
+import type { Petal } from "../../models/BloomConfig";
+import type { FileContent } from "../../models/Contents/FileContent";
+import type { JsonValue } from "../../models/Contents/JsonContent";
+import { fileFromPath, petalBackupPath, resolveFilePath } from "../../utils/file";
+import { GhosttyEditor } from "../Editors/GhosttyEditor";
+import { JsonEditor } from "../Editors/JsonEditor";
+import { ShellEditor } from "../Editors/ShellEditor";
+import { TomlEditor } from "../Editors/TomlEditor";
 
 const editors = {
     json: new JsonEditor(),
