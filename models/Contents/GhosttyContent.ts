@@ -7,8 +7,8 @@ import { FileContent } from "./FileContent";
 export class GhosttyContent extends FileContent<GhosttyLine[], string, string> {
     public override readonly format = "ghostty";
 
-    public constructor(name: string, data: GhosttyLine[], snapshot: ArrayBuffer) {
-        super(name, data, snapshot);
+    public constructor(name: string, public override data: GhosttyLine[], snapshot: ArrayBuffer) {
+        super(name, snapshot);
     }
 
     /**

@@ -18,7 +18,9 @@ interface ShellTarget {
 export class ShellContent extends FileContent<SourceLine[], string, string> {
     public override readonly format = "shell";
 
-    private readonly targets = new Map<string, ShellTarget>();
+    // Keep both references to editable lines private at runtime, including during object spread.
+    readonly #lines: SourceLine[];
+    readonly #targets = new Map<string, ShellTarget>();
 
     /**
      * @param name Display name for the temporary working copy.
@@ -33,30 +35,31 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
         snapshot: ArrayBuffer,
         private readonly bom = "",
     ) {
-        super(name, SourceLines.copy(lines), snapshot);
+        super(name, snapshot);
+        this.#lines = SourceLines.copy(lines);
         this.collectAnnotations();
     }
 
     /** A detached snapshot so callers cannot remove or change lines held by the index. */
     public override get data(): SourceLine[] {
-        return SourceLines.copy(this.document);
+        return SourceLines.copy(this.#lines);
     }
 
     /** Indexes annotated lines once, leaving all other source text untouched. */
     private collectAnnotations(): void {
-        for (const [index, line] of this.document.entries()) {
+        for (const [index, line] of this.#lines.entries()) {
             const annotation = ShellAnnotation.parse(line.text);
             if (!annotation) continue;
 
             const { key, value } = annotation;
             // A lone CR can leave this text inside the previous shell comment.
-            if (this.document[index - 1]?.ending === "\r") {
+            if (this.#lines[index - 1]?.ending === "\r") {
                 throw new TypeError(`Shell annotation '${key}' follows a lone carriage return. Use LF or CRLF.`);
             }
-            if (this.targets.has(key)) {
+            if (this.#targets.has(key)) {
                 throw new TypeError(`Duplicate shell annotation '${key}'.`);
             }
-            this.targets.set(key, { line, annotation, value });
+            this.#targets.set(key, { line, annotation, value });
         }
     }
 
@@ -71,7 +74,7 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
     public override read<TResult = string>(key: string): TResult | undefined;
     public override read<TResult = string>(key?: string): SourceLine[] | TResult | undefined {
         if (key === undefined) return this.data;
-        return this.targets.get(key)?.value as TResult | undefined;
+        return this.#targets.get(key)?.value as TResult | undefined;
     }
 
     /**
@@ -86,7 +89,7 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
      * content.set("font.face", "Geist Mono").set("width", 8);
      */
     public override set(key: string, input: unknown): this {
-        const target = this.targets.get(key);
+        const target = this.#targets.get(key);
         if (!target) {
             throw new TypeError(`Unknown shell annotation '${key}'.`);
         }
@@ -103,6 +106,6 @@ export class ShellContent extends FileContent<SourceLine[], string, string> {
      */
     public override async apply(file: BunFile | string): Promise<void> {
         const destination = typeof file === "string" ? fileFromPath(file) : file;
-        await Bun.write(destination, this.bom + SourceLines.join(this.document));
+        await Bun.write(destination, this.bom + SourceLines.join(this.#lines));
     }
 }

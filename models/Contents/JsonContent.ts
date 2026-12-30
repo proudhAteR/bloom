@@ -33,10 +33,10 @@ export class JsonContent extends FileContent<JsonValue, JsonPath, JsonValue> {
 
     public constructor(
         name: string,
-        data: JsonValue,
+        public override data: JsonValue,
         snapshot: ArrayBuffer,
     ) {
-        super(name, data, snapshot);
+        super(name, snapshot);
     }
 
     /**

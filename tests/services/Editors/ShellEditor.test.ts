@@ -80,6 +80,10 @@ describe("ShellEditor", () => {
         await writeFile(source, original);
         const content = await editor.clone(source, app);
         try {
+            const spread = { ...content };
+            expect(spread).not.toHaveProperty("document");
+            expect(spread).not.toHaveProperty("lines");
+            expect(spread).not.toHaveProperty("targets");
             content.read().shift();
             content.data[0]!.ending = "";
             await content.set("a", "red").apply(content.tmp);

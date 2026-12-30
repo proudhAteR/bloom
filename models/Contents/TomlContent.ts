@@ -25,8 +25,8 @@ export interface TomlTable {
 export class TomlContent extends FileContent<TomlTable, string, TomlValue> {
     public override readonly format = "toml";
 
-    constructor(name: string, data: TomlTable, snapshot: ArrayBuffer) {
-        super(name, data, snapshot);
+    public constructor(name: string, public override data: TomlTable, snapshot: ArrayBuffer) {
+        super(name, snapshot);
     }
 
     /**

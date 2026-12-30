@@ -31,20 +31,18 @@ export abstract class FileContent<TData, TPath = string, TValue = unknown> {
 
     public abstract readonly format: PetalFormat;
 
+    /** Each format exposes its parsed data as a field or a detached view. */
+    public abstract readonly data: TData;
+
     /**
      * The captured source bytes used for both parsing and creating the working file.
      */
     public readonly snapshot: ArrayBuffer;
 
-    protected constructor(name: string, protected readonly document: TData, snapshot: ArrayBuffer) {
+    protected constructor(name: string, snapshot: ArrayBuffer) {
         this.name = sanitizeFileName(name);
         this.tmp = this.path("tmp");
         this.snapshot = snapshot;
-    }
-
-    /** The parsed document. Indexed formats can return a snapshot to protect their internal references. */
-    public get data(): TData {
-        return this.document;
     }
 
     private get file(): BunFile {

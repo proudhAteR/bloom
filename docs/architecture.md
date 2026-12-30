@@ -94,7 +94,7 @@ Validation uses a small set of guards in `utils/validation.ts`: a petal is eithe
 
 Bloom separates **what a file contains** from **how it is read and cloned**:
 
-- **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `read()`, `set()`, `apply()`, `cleanup()`, and `backup()`. Subclasses implement format-specific parsing results, field updates, and serialization while preserving comments and formatting as far as the format allows. The `data` getter exposes the parsed document by default. Indexed formats can override it to return a copy. Use `set()` to change values.
+- **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `cleanup()` and `backup()`. Subclasses provide `data`, `read()`, `set()` and `apply()`. JSON, TOML and Ghostty expose a writable `data` field. Shell keeps its lines and annotation index in private fields and returns a copy through `data`. Use `set()` to record edits for serialization.
 - **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements `clone()`. Each editor implements `parse()` to validate the file and return its content. Once parsing succeeds, `clone()` writes the exact snapshot bytes to the temporary working file.
 - **`SourceLines`** (`models/SourceLines.ts`) splits and rejoins source text while preserving original line endings.
 - **`PetalBatch`** owns editor selection and the stage/commit lifecycle.
