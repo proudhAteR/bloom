@@ -28,6 +28,10 @@ export const peek = {
         configPath: "palettes",
         describe: "Print all defined palettes",
     },
+    defaults: {
+        type: "boolean",
+        describe: "List built-in computed paths and seed templates",
+    },
     seeds: {
         alias: "s",
         type: "boolean",
@@ -88,8 +92,8 @@ export const apply = {
  * Collects source paths in display order for `bloom peek`.
  *
  * The collection flags keep their original order, followed by legacy queries
- * and then positional paths. Each group preserves repeats. Bloom handles
- * `--seeds`, `--petal` and `--omit` separately from the requested paths.
+ * and then positional paths. Each group preserves repeats. PeekResolver handles
+ * `--defaults`, `--seeds`, `--petal` and `--omit` separately from these paths.
  *
  * @param options Parsed options, with repeated queries grouped by yargs.
  * @returns Paths to resolve against a single effective configuration.

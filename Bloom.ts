@@ -60,9 +60,10 @@ export class Bloom {
      *
      * @param options Controls which values are printed.
      * @param options.paths Positional paths or seeds to resolve in order.
+     * @param options.defaults List bundled computed paths and seed templates (`--defaults`).
      * @param options.seeds List user-defined templates (`--seeds` or `-s`).
      * @param options.petal Select a petal by name (`--petal` or `-p`). Used alone,
-     * this prints the full definition. Otherwise it sets the scope for queries and seed listings.
+     * this prints the full definition. Otherwise it scopes queries and user-defined seeds.
      * @param options.flower Print all configured petals (`--flower` or `-f`).
      * @param options.omit Top-level fields to hide in displayed petal definitions
      * (`--omit` or `-o`). Queries and seed listings keep their original values.

@@ -9,16 +9,16 @@ Starship and Ghostty can share a palette even though the same theme goes by `cat
 
 ## Computed paths and seeds
 
-Bloom bundles two definitions in `config/default-seeds.json`. This file is part of the executable. You only need the `seeds` section when [defining your own aliases](./configuration.md#seeds).
+Run `bloom peek --defaults` to inspect the templates Bloom embeds in the executable from `config/default-seeds.json`. The placeholders stay visible even when a palette is selected.
 
 ```json
 {
-    "computed": {
-        "theme.active": "palettes.${theme.palette}"
-    },
-    "seeds": {
-        "active_palette": "theme.active.${petal.name}"
-    }
+  "computed": {
+    "theme.active": "palettes.${theme.palette}"
+  },
+  "seeds": {
+    "active_palette": "theme.active.${petal.name}"
+  }
 }
 ```
 
@@ -30,7 +30,7 @@ Bloom bundles two definitions in `config/default-seeds.json`. This file is part 
 | Can a placeholder read it? | Yes, like any other config value | Placeholders only look up data and never expand seeds |
 | Can I define one? | Only Bloom defines computed paths | Yes, globally or inside a petal |
 
-Bloom keeps computed values in memory. Your saved `seeds` map contains the templates you wrote. Bloom never saves the resolved values or bundled definitions to its config.
+To see what the templates select, run `bloom peek theme.active` for the whole palette or `bloom peek -p zed active_palette` for Zed’s entry. Use `bloom peek --seeds` to inspect [your own aliases](./configuration.md#seeds). Bloom keeps computed values in memory and never saves resolved values or bundled definitions to its config.
 
 ### Follow a lookup
 

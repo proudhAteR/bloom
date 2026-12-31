@@ -254,7 +254,7 @@ Use `bloom peek --seeds` to inspect the templates themselves. To switch fonts wi
 
 ## Built-in paths and seeds
 
-Bloom provides one computed path and one predefined seed. You can use either in `peek` or a mapping’s `from` field without adding a definition to your config.
+Run `bloom peek --defaults` to list the computed paths and predefined seeds that ship with Bloom. You can use either kind in `peek` or a mapping’s `from` field without adding a definition to your config.
 
 | Name | Kind | Source template | Needs a petal name |
 | --- | --- | --- | --- |
@@ -320,7 +320,7 @@ bloom peek -p zed 'active_palette.${theme.variant}'
 
 With `theme.variant` set to `italic`, this prints `"Catppuccin Mocha Italic"`. Without a petal context, `active_palette` is inactive. You can still use the full path `theme.active.zed.${theme.variant}`.
 
-Bloom reserves predefined seed names. The `--seeds` listing shows only your own templates. See [how computed paths and seeds resolve](./dynamic-paths.md#computed-paths-and-seeds) for details.
+Bloom reserves predefined seed names in both global and petal scopes. Use `bloom peek --seeds` to see only your templates, or `bloom peek --defaults --seeds` to print the bundled definitions first and your own templates second. See [how computed paths and seeds resolve](./dynamic-paths.md#computed-paths-and-seeds) for details.
 
 ### Useful queries
 

@@ -1,4 +1,5 @@
 import { peekPaths, type PeekOptions } from "../cli/options";
+import defaults from "../config/default-seeds.json";
 import type { JsonContent } from "../models/Contents/JsonContent";
 import type { EffectiveConfig } from "../models/EffectiveConfig";
 import type { PetalContext } from "../models/Seed";
@@ -23,9 +24,10 @@ export class PeekResolver {
     /**
      * Resolves a complete request using at most one effective configuration.
      *
-     * Bare `peek` skips external files and seed validation. A standalone
-     * `--petal` selects a definition. With queries or a seed listing, the
-     * same option supplies the scope for every lookup in the request.
+     * Bare `peek` and standalone `--defaults` skip external files and seed
+     * validation. The former returns the parsed main config and the latter
+     * copies the bundled templates. A standalone `--petal` selects a definition.
+     * With queries or `--seeds`, it supplies the scope for every lookup.
      *
      * @param options Parsed selections, paths and optional petal name.
      * @returns The requested results, including `undefined` for missing static paths.
@@ -44,7 +46,7 @@ export class PeekResolver {
         this.validate(options, singlePetal);
 
         if (!this.requiresEffectiveConfig(options, paths))
-            return [this.config.read()];
+            return options.defaults ? [structuredClone(defaults)] : [this.config.read()];
 
         const effective = await this.resolver.load();
         const context = options.petal !== undefined ? effective.ctx(options.petal) : undefined;
@@ -79,7 +81,10 @@ export class PeekResolver {
 
     /** A petal name selects its full definition only when no other output was requested. */
     private isSinglePetal(options: PeekOptions, paths: readonly string[]): boolean {
-        return options.petal !== undefined && !options.seeds && paths.length === 0;
+        return options.petal !== undefined
+            && !options.defaults
+            && !options.seeds
+            && paths.length === 0;
     }
 
     /**
@@ -95,11 +100,27 @@ export class PeekResolver {
     }
 
     /**
-     * Collects unexpanded templates to display before path results.
-     * A petal context limits local definitions while retaining global seeds.
+     * Collects unexpanded definitions before path results.
+     *
+     * Bundled definitions appear first. Each caller receives a copy so edits
+     * to a listing cannot affect the templates used by subsequent lookups.
+     *
+     * @param effective The resolved configuration containing user declarations.
+     * @param options Requested definition listings.
+     * @param context Limits local user templates to one petal. Global and
+     * bundled definitions remain visible regardless of the selected petal.
+     * @returns Requested listings in display order.
      */
     private listings(effective: EffectiveConfig, options: PeekOptions, context?: PetalContext): PeekSelection[] {
-        return options.seeds ? [effective.listSeeds(context)] : [];
+        const listings: PeekSelection[] = [];
+
+        if (options.defaults)
+            listings.push(structuredClone(defaults));
+
+        if (options.seeds)
+            listings.push(effective.listSeeds(context));
+
+        return listings;
     }
 
     /**

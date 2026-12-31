@@ -107,9 +107,10 @@ The palette selection can be ready, absent or unavailable. A ready selection sup
 `Bloom.peek()` awaits `PeekResolver.resolve()` before passing the complete result list to `PeekFormatter.print()`. Its `finally` block removes the temporary config clone even when a lookup fails.
 
 1. `peekPaths()` maps `--flower` to `petals` and `--themes` to `palettes`, then appends legacy queries and positional paths. `PeekResolver` checks for repeated `--petal` flags and invalid uses of `--omit` before loading external files.
-2. Bare `peek` returns the original parsed document immediately. For selected output, `PeekResolver` loads one effective view. `EffectiveConfig.ctx(name)` matches an exact petal name and returns its combined index. Zero matches and ambiguous names are errors.
-3. A standalone `--petal` reads the definition at that index. With paths, `EffectiveConfig.read()` uses the same context for every query. `listSeeds()` copies the original user templates and can filter locals by index. It excludes bundled declarations without checking filenames or evaluating templates.
-4. `PeekFormatter.petals()` applies `--omit` to copies of the requested definitions. Explicit queries keep their full values, even when a command also lists filtered petals. `print()` handles JSON indentation, optional highlighting and `undefined` output.
+2. Bare `peek` returns the parsed main document. Standalone `--defaults` returns a copy of the templates imported from `config/default-seeds.json`. Both skip external files and seed validation.
+3. For other requests, `PeekResolver` loads one effective view. `EffectiveConfig.ctx(name)` matches an exact petal name and returns its combined index. Zero matches and ambiguous names are errors. A standalone `--petal` reads the definition at that index.
+4. `PeekResolver.listings()` places bundled definitions before user templates. `EffectiveConfig.listSeeds()` can filter local declarations by index. The bundled listing stays the same for every petal. `EffectiveConfig.read()` uses the same context for every path query.
+5. `PeekFormatter.petals()` applies `--omit` to copies of the requested definitions. Explicit queries keep their full values, even when a command also lists filtered petals. `print()` handles JSON indentation, optional highlighting and `undefined` output.
 
 ### `bloom apply`
 

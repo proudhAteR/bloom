@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import baseConfig from "../config/base.json";
+import defaults from "../config/default-seeds.json";
 import { version } from "../package.json";
 import { isBloomConfig } from "../utils/validation";
 
@@ -1447,6 +1448,7 @@ palette = 'old' # active palette
             expect(result.stdout).toContain(`bloom ${command}`);
         }
         expect(result.stdout).toContain("bloom peek font.face");
+        expect(result.stdout).toContain("bloom peek --defaults");
         expect(result.stdout).toContain("bloom peek --seeds");
         expect(result.stdout).toContain("bloom peek --petal zed active_palette");
         expect(result.stdout).not.toContain("\x1b[");
@@ -1465,6 +1467,7 @@ palette = 'old' # active palette
         expect(result.stdout).toContain("peek [paths..]");
         expect(result.stdout).toContain("--query");
         expect(result.stdout).toContain("deprecated");
+        expect(result.stdout).toContain("--defaults");
         expect(result.stdout).toContain("--seeds");
         expect(result.stdout).toContain("-p, --petal ");
         expect(result.stdout).toContain("-o, --omit");
@@ -1608,6 +1611,56 @@ describe("Config-defined seeds", () => {
 });
 
 describe("Peek paths and seed listings", () => {
+    test("lists only bundled templates without a selected palette or petal", async () => {
+        const source = JSON.stringify({ seeds: { family: "font.face" }, petals: [] });
+        await Bun.write(configPath, source);
+
+        const result = await runCli(["peek", "--defaults"]);
+        expect(result.exitCode).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+            computed: { "theme.active": "palettes.${theme.palette}" },
+            seeds: { active_palette: "theme.active.${petal.name}" },
+        });
+        expect(result.stderr).toBe("");
+        expect(await Bun.file(configPath).text()).toBe(source);
+        await expectNoWorkingCopies();
+    });
+
+    test("prints defaults before scoped user templates and resolved values regardless of flag order", async () => {
+        const global = { family: "font.face" };
+        const zed = { name: "zed", seeds: { family: "font.editor" } };
+        const other = { name: "other", seeds: { family: "font.other" } };
+        const source = JSON.stringify({
+            theme: { palette: "night" },
+            palettes: { night: { zed: "Midnight" } },
+            font: { face: "Lilex", editor: "Mono" },
+            seeds: global,
+            petals: [zed, other],
+        });
+        await Bun.write(configPath, source);
+
+        const scoped = await runCli(["peek", "--defaults", "-p", "zed"]);
+        expect(scoped.exitCode).toBe(0);
+        expect(JSON.parse(scoped.stdout)).toEqual(defaults);
+
+        const result = await runCli(["peek", "-p", "zed", "--seeds", "--defaults", "active_palette", "family"]);
+        const outputs = [defaults, { global, petals: [zed] }, "Midnight", "Mono"];
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe(outputs.map(value => JSON.stringify(value, null, 2)).join("\n") + "\n");
+        expect(result.stderr).toBe("");
+        expect(await Bun.file(configPath).text()).toBe(source);
+        await expectNoWorkingCopies();
+    });
+
+    test("withholds defaults and earlier results when a later query fails", async () => {
+        await Bun.write(configPath, '{"theme":{"palette":"missing"},"petals":[]}');
+        const result = await runCli(["peek", "--defaults", "theme.palette", "theme.active"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("Active palette 'missing' is not defined");
+        await expectNoWorkingCopies();
+    });
+
     test("reads positional paths in order, preserving literal keys, indexes and repeated values", async () => {
         await Bun.write(configPath, JSON.stringify({
             font: { face: "Lilex" }, fonts: { Lilex: ["Mono", "Sans"] }, "001": false, missing: null,
@@ -1732,6 +1785,7 @@ describe("Peek paths and seed listings", () => {
 
     test.each<[string[], string]>([
         [["--petal", "missing", "font"], "Unknown petal 'missing'"],
+        [["--defaults", "--petal", "missing"], "Unknown petal 'missing'"],
         [["--petal", "zed", "font"], "Petal 'zed' is ambiguous"],
         [["--seeds", "--petal", "zed"], "Petal 'zed' is ambiguous"],
         [["--petal", "zed"], "Petal 'zed' is ambiguous"],
@@ -1759,7 +1813,7 @@ describe("Peek paths and seed listings", () => {
         await expectNoWorkingCopies();
     });
 
-    test("bare peek ignores invalid external definitions even when listing seeds would fail", async () => {
+    test("bare peek and standalone defaults skip broken external definitions that block user seed listings", async () => {
         const file = join(dirname(configPath), "petals", "bad.json");
         await mkdir(dirname(file));
         await Bun.write(file, "{");
@@ -1768,6 +1822,9 @@ describe("Peek paths and seed listings", () => {
         const raw = await runCli(["peek"]);
         expect(raw.exitCode).toBe(0);
         expect(JSON.parse(raw.stdout)).toEqual(data);
+        const bundled = await runCli(["peek", "--defaults"]);
+        expect(bundled.exitCode).toBe(0);
+        expect(JSON.parse(bundled.stdout)).toEqual(defaults);
         const listing = await runCli(["peek", "--seeds"]);
         expect(listing.exitCode).toBe(1);
         expect(listing.stderr).toContain(file);
@@ -1818,6 +1875,8 @@ describe("Omitting petal fields", () => {
 
     test.each<[string[]]>([
         [[]],
+        [["--defaults"]],
+        [["--petal", "zed", "--defaults"]],
         [["--seeds"]],
         [["--petal", "zed", "family"]],
         [["--petal", "zed", "--seeds"]],
