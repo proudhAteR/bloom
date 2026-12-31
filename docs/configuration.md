@@ -37,6 +37,7 @@ The starter includes four sections. Bloom needs at least one petal either inline
 
 | Field | Purpose |
 | --- | --- |
+| `seeds` | Optional map of [global seed names to source paths](#seeds). |
 | `petals` | Inline array of apps Bloom can edit. Optional when petals live in `~/.config/bloom/petals/*.json`. |
 | `font.face` | Font family name. Targeted by `bloom apply -f`. |
 | `font.size` | Font size. Targeted by `bloom apply -s`. |
@@ -46,9 +47,9 @@ The starter includes four sections. Bloom needs at least one petal either inline
 
 Setting a value in `font` or `theme` has no effect on an app until a mapping uses that value. Bloom doesn’t install fonts or download themes.
 
-`theme.active` is a computed alias for the selected entry in the combined top-level `palettes` object: `theme.active` means `palettes.${theme.palette}`. For example, when `theme.palette` is `"catppuccin"`, `theme.active.ghostty` reads the same value as `palettes.catppuccin.ghostty`. Bloom builds this alias in memory from `theme.palette` and the inline and external palette definitions. Never save `theme.active` in your config: Bloom rejects an explicitly saved `theme.active` instead of letting it shadow the computed value.
+Bloom computes `theme.active` in memory from the selected palette. If you select `catppuccin`, `theme.active.ghostty` reads the value at `palettes.catppuccin.ghostty`. Leave `theme.active` out of the saved config. Even an explicit `null` conflicts with the computed path.
 
-Inside a petal’s mappings, `active_palette` is a petal-scoped shorthand that resolves to the selected palette’s entry for that petal. See [The `active_palette` macro](#the-active_palette-macro) for expansion rules and examples.
+Run `bloom peek theme.active` to see the entire selected palette. The [built-in paths and seeds](#built-in-paths-and-seeds) reference shows how to narrow the result to one petal or variant.
 
 ## Configuration styles
 
@@ -82,11 +83,11 @@ Keep palette definitions inline, in one file per palette, or mix both. The mappi
 }
 ```
 
-`theme.active` is a shortcut for the palette named by `theme.palette`, not an app-specific value. It is computed as `palettes.${theme.palette}`; with `theme.palette` set to `"catppuccin"` in the example, `theme.active` is the `palettes.catppuccin` object.
+Bloom copies the complete selected palette into `theme.active` in memory. With `theme.palette` set to `"catppuccin"`, this is the `palettes.catppuccin` object.
 
 - `theme.active.ghostty` reads `palettes.catppuccin.ghostty`, which is `"Catppuccin Mocha"`.
 - `theme.active.zed.${theme.variant}` first substitutes `theme.variant`, then reads the nested key. For `theme.variant` set to `"regular"`, it reads `palettes.catppuccin.zed.regular`.
-- `palettes.${theme.palette}.ghostty` is the long form without the `theme.active` alias and reads the same value.
+- `palettes.${theme.palette}.ghostty` reads the same value as `theme.active.ghostty` directly from the palette collection.
 
 If a palette stores a direct app value such as `"zed": "Catppuccin Mocha"`, use `theme.active.zed` without a placeholder. The `${theme.variant}` step is only needed in the example because `zed` is a nested object keyed by variant.
 
@@ -125,7 +126,7 @@ You can mix inline and external definitions. This config keeps `kanagawa` inline
 }
 ```
 
-Run `bloom peek -t` to print the combined palette map from both sources. `bloom peek -q 'theme.active.ghostty'` prints `"Kanagawa Dragon"` for this selection. When you set `theme.variant` to `italic`, `bloom peek -q 'theme.active.zed.${theme.variant}'` prints `"Kanagawa Dragon Italic"`.
+Run `bloom peek -t` to print the combined palette map from both sources. `bloom peek 'theme.active.ghostty'` prints `"Kanagawa Dragon"` for this selection. When you set `theme.variant` to `italic`, `bloom peek 'theme.active.zed.${theme.variant}'` prints `"Kanagawa Dragon Italic"`.
 
 External palette loading follows these rules:
 
@@ -173,18 +174,135 @@ In this example, `palettes/kanagawa.json` might contain:
 }
 ```
 
-Bloom reads every direct `.json` file in `~/.config/bloom/palettes/` in filename order, combines them with any inline `palettes`, and uses the object whose filename matches `theme.palette`. Changing `theme.palette` to `"catppuccin"` switches to `palettes/catppuccin.json` without moving any data back into `config.json`. Add, edit, or remove each palette file independently. Run `bloom peek -t` to inspect all combined palette names, or `bloom peek -q 'theme.active.ghostty'` to check the selected value.
+Bloom reads every direct `.json` file in `~/.config/bloom/palettes/` in filename order, combines them with any inline `palettes`, and uses the object whose filename matches `theme.palette`. Changing `theme.palette` to `"catppuccin"` switches to `palettes/catppuccin.json` without moving any data back into `config.json`. Add, edit, or remove each palette file independently. Run `bloom peek -t` to inspect all combined palette names, or `bloom peek 'theme.active.ghostty'` to check the selected value.
 
 Two files cannot define the same palette name, and an external file also cannot duplicate an inline palette with the same name. Bloom reports both locations and stops until you rename or remove one definition.
 
-## The `active_palette` macro
+## Seeds
 
-`active_palette` is a petal-scoped macro for reading the selected palette in a mapping’s `from` path. Bloom replaces the leading `active_palette` with `theme.active.<petal.name>` before it reads the value.
+A **seed** gives a source path a reusable name. Add a `seeds` object to `config.json` for shared definitions or to a petal for local ones. Edit these maps directly. Bloom reads them the next time you run a query or apply your settings.
 
-- In a petal named `ghostty`, `"from": "active_palette"` reads `theme.active.ghostty`.
-- In a petal named `zed`, `"from": "active_palette.${theme.variant}"` reads `theme.active.zed.${theme.variant}` after `${theme.variant}` is substituted.
-- In a petal named `fastfetch`, `"from": "active_palette.source"` reads `theme.active.fastfetch.source`.
-- Because `theme.active` means `palettes.${theme.palette}`, these paths ultimately resolve against the selected palette, such as `palettes.catppuccin.zed.<variant>`.
+### Share a font across applications
+
+Zed takes an object of font features. Ghostty takes a string. Keep both values under the selected font and let each petal pick its own settings.
+
+In `~/.config/bloom/config.json`, define a shared font and an inline Zed petal.
+
+```json
+{
+    "font": { "face": "Lilex", "size": 14 },
+    "fonts": {
+        "Lilex": {
+            "zed": { "features": { "liga": true, "calt": true } },
+            "ghostty": { "features": "liga,calt" }
+        }
+    },
+    "seeds": {
+        "family": "font.face",
+        "selected_font": "fonts.${font.face}",
+        "active_font": "fonts.${font.face}.${petal.name}"
+    },
+    "petals": [
+        {
+            "name": "zed",
+            "path": "~/.config/zed/settings.json",
+            "seeds": { "features": "fonts.${font.face}.zed.features" },
+            "mappings": [
+                { "from": "family", "to": "buffer_font_family" },
+                { "from": "features", "to": "buffer_font_features" }
+            ]
+        }
+    ]
+}
+```
+
+In `~/.config/bloom/petals/ghostty.json`, use the same global `family` seed and define a local name for the font size. The filename supplies `ghostty` for `${petal.name}`.
+
+```json
+{
+    "path": "~/.config/ghostty/config",
+    "format": "ghostty",
+    "seeds": { "size": "font.size" },
+    "mappings": [
+        { "from": "family", "to": "font-family" },
+        { "from": "size", "to": "font-size" },
+        { "from": "active_font.features", "to": "font-feature" }
+    ]
+}
+```
+
+Preview the values before editing either application file.
+
+| Command | Result |
+| --- | --- |
+| `bloom peek family` | `"Lilex"` |
+| `bloom peek selected_font.zed.features` | `{ "liga": true, "calt": true }` |
+| `bloom peek -p zed features` | The same object, through Zed’s local seed |
+| `bloom peek -p ghostty active_font.features` | `"liga,calt"` |
+| `bloom peek -p ghostty size` | `14` |
+| `bloom peek active_font.features` | `undefined` because the template needs a petal |
+
+Use `bloom peek --seeds` to inspect the templates themselves. To switch fonts with `bloom apply -f`, first add a matching entry under `fonts` for the new family with the settings each app uses.
+
+### Scope and naming rules
+
+- A global seed works in every petal. A query can use it without `--petal` if its template needs no petal name.
+- A local seed belongs to one petal. It takes precedence over a global user seed of the same name. For example, add `"family": "font.editor"` to Zed’s `seeds` and set `font.editor` to `"JetBrains Mono"`. Zed now reads that family while Ghostty and `bloom peek family` still read `"Lilex"`.
+- Names start with an ASCII letter or underscore and continue with letters, digits or underscores. Bloom reserves `active_palette`, `petals`, effective root keys such as `font` and `palettes`, and the unsafe names `__proto__`, `prototype` and `constructor`.
+- Give each seed a nonblank source path. It can start from ordinary config data or a computed path such as `theme.active`. A seed cannot point to itself or another seed. For example, use `fonts.${font.face}.zed.features` in a definition, even though `selected_font.zed.features` works as a query.
+- Bloom checks declarations when building the effective view. It reads the target only when you use the seed, so an unused template can refer to a selection you have yet to make.
+
+## Built-in paths and seeds
+
+Bloom provides one computed path and one predefined seed. You can use either in `peek` or a mapping’s `from` field without adding a definition to your config.
+
+| Name | Kind | Source template | Needs a petal name |
+| --- | --- | --- | --- |
+| `theme.active` | Computed path | `palettes.${theme.palette}` | No |
+| `active_palette` | Predefined seed | `theme.active.${petal.name}` | Yes |
+
+### Computed paths
+
+Run this command to see every entry in the selected palette, including all variants each app defines.
+
+```sh
+bloom peek theme.active
+```
+
+With `catppuccin` selected in the [shared palette example](./dynamic-paths.md#share-one-theme-across-apps), Bloom prints the following object.
+
+```json
+{
+  "starship": "catppuccin_mocha",
+  "ghostty": "Catppuccin Mocha",
+  "zed": {
+    "regular": "Catppuccin Mocha",
+    "italic": "Catppuccin Mocha Italic"
+  }
+}
+```
+
+The keys under `theme.active` come from your palette. You can query any of them directly, even if you haven’t configured the corresponding petal.
+
+| Command | Result for this palette |
+| --- | --- |
+| `bloom peek theme.active.ghostty` | `"Catppuccin Mocha"` |
+| `bloom peek theme.active.zed` | The object containing both Zed variants |
+| `bloom peek 'theme.active.zed.${theme.variant}'` | `"Catppuccin Mocha Italic"` when `theme.variant` is `italic` |
+
+Bloom computes `theme.active` in memory. If no palette is selected, `bloom peek theme.active` prints `undefined`. If a named palette is missing, check its spelling with `bloom peek theme.palette` and list the available palettes with `bloom peek -t`.
+
+### Predefined seeds
+
+The `active_palette` seed selects a single petal’s entry. A mapping supplies the name automatically. In a query, use `--petal` or `-p` with the exact inline name or external filename stem. Bloom treats a name containing dots as one key.
+
+| Command | Result for this palette |
+| --- | --- |
+| `bloom peek -p ghostty active_palette` | `"Catppuccin Mocha"` |
+| `bloom peek -p zed active_palette` | The same object as `bloom peek theme.active.zed` |
+| `bloom peek -p zed 'active_palette.${theme.variant}'` | The selected Zed variant |
+
+To preview what Zed will receive, copy the mapping’s `from` path into your query. Single quotes keep the shell from expanding the placeholder.
 
 ```json
 {
@@ -196,13 +314,30 @@ Two files cannot define the same palette name, and an external file also cannot 
 }
 ```
 
-How the macro behaves:
+```sh
+bloom peek -p zed 'active_palette.${theme.variant}'
+```
 
-- It expands only in a mapping’s `from` path while resolving that petal. `to`, petal `path`, and `${...}` placeholders do not use it.
-- The petal name comes from inline `name` or the external filename stem (`zed.json` defines `zed`). A petal name containing dots is treated as one literal key.
-- It works in inline petals, external petal files, and configurations with multiple petals. Each petal expands with its own name.
-- `bloom peek -q` has no petal context, so query `theme.active.<app>` directly, such as `bloom peek -q 'theme.active.zed.${theme.variant}'`.
-- If no palette is selected or the selected palette has no value for the petal name, `apply` fails before changing app files. Use `bloom peek -t` to check palettes and `bloom peek -q 'theme.active.<app>'` to check a value.
+With `theme.variant` set to `italic`, this prints `"Catppuccin Mocha Italic"`. Without a petal context, `active_palette` is inactive. You can still use the full path `theme.active.zed.${theme.variant}`.
+
+Bloom reserves predefined seed names. The `--seeds` listing shows only your own templates. See [how computed paths and seeds resolve](./dynamic-paths.md#computed-paths-and-seeds) for details.
+
+### Useful queries
+
+| Command | What you can inspect |
+| --- | --- |
+| `bloom peek` | Saved configuration without computed values or external definitions |
+| `bloom peek theme` | Theme settings and the computed palette, when selected |
+| `bloom peek theme.palette theme.variant` | Selected palette name and variant, in order |
+| `bloom peek theme.active` | All entries in the selected palette |
+| `bloom peek -t` | All available palettes |
+| `bloom peek font` | Font settings |
+| `bloom peek -f` | All configured petals |
+| `bloom peek -f -o mappings` | Petal definitions with mappings hidden |
+| `bloom peek -p zed` | Zed’s complete petal definition |
+| `bloom peek -p zed active_palette` | Zed’s entry in the selected palette |
+| `bloom peek -s` | All user-defined seed templates |
+| `bloom peek -p zed -s` | Global templates and Zed’s local templates |
 
 ## Petals
 
@@ -213,6 +348,7 @@ Each entry in `petals` links one app config file. Petals can stay inline in `con
 | `name` | A label for the app, like `ghostty` or `starship`. Also names the backup folder, so keep names unique. Required inline; external petal files get it from the filename (if included, it must match). |
 | `path` | The config file Bloom should edit. Use `~/` to start in your home directory. |
 | `format` | Optional. One of `json`, `ghostty`, `toml`, or `shell`. When omitted or empty, Bloom guesses from the extension of `path`. |
+| `seeds` | Optional [local seed definitions](#scope-and-naming-rules) for this petal. |
 | `mappings` | A non-empty list of `{ "from", "to" }` pairs: the value to read from Bloom's config and the field or key to write in the app's file. |
 
 The destination file must already exist. Use an absolute path or a path starting with `~/` so the result doesn’t depend on which directory you run Bloom from.
@@ -264,7 +400,7 @@ The `petals` array can hold as many configured petals as you need. Each entry ha
 }
 ```
 
-Each mapping’s `active_palette` uses that petal’s `name`: `ghostty` reads `theme.active.ghostty`, `starship` reads `theme.active.starship`, and `zed` reads `theme.active.zed.${theme.variant}`. Keep petal names unique because they name backup folders and are used by the macro. You can move any of these petals or palettes into their own files later without changing its mappings.
+Each mapping’s `active_palette` uses that petal’s `name`: `ghostty` reads `theme.active.ghostty`, `starship` reads `theme.active.starship`, and `zed` reads `theme.active.zed.${theme.variant}`. Use distinct names for separate backup folders and unambiguous `--petal` queries. You can move any of these petals or palettes into their own files later without changing its mappings.
 
 ### External petal files
 
@@ -308,7 +444,7 @@ Create as many petal files as apps you want to update. Each file holds one app d
     └── zed.json
 ```
 
-A matching `config.json` keeps shared values and can leave `petals` empty. Each petal can use the `active_palette` macro to read its own entry from the selected palette:
+A matching `config.json` keeps shared values and can leave `petals` empty. Each petal can use the `active_palette` seed to read its own entry from the selected palette:
 
 ```json
 {
@@ -364,22 +500,16 @@ Here, `from` reads `font.face` from Bloom and `to` writes it to Ghostty’s `fon
 
 ## Blank petals and validation
 
-`bloom apply` skips a petal only when it is completely blank: `name` is `""`, `path` is `""`, `format` is missing or `""`, and `mappings` is empty. The starter petal matches this, so you can leave it in place while you add others.
+Bloom skips a starter petal when `name` and `path` are empty strings, `format` is absent or empty, `mappings` is an empty array and `seeds` is absent or an empty object.
 
-Once you fill in any field, the entry becomes a configured petal and must have:
-
-- a non-blank `name` and `path`
-- `format` either omitted, `""`, or a non-blank string
-- at least one mapping, each with non-blank `from` and `to` strings.
-
-If a partially filled petal fails these rules, `bloom apply` stops with `The Bloom config must define valid petals and mappings.` and leaves every app file alone.
+Adding even one local seed means you must finish configuring that petal. Provide a nonblank name and path, at least one mapping with nonblank `from` and `to` strings, and a valid `seeds` map if present. You may omit `format` or leave it empty to infer the editor. Bloom checks these requirements before staging any app files.
 
 ## Preview, then apply
 
 Check the font and the list of files Bloom will update. With the example above, the first command prints `"JetBrains Mono"`.
 
 ```sh
-bloom peek -q 'font.face'
+bloom peek 'font.face'
 bloom peek --flower
 ```
 
