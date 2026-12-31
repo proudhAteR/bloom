@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
 import { PaletteLoader } from "../services/Palettes/PaletteLoader";
+import { EffectiveConfigResolver } from "../services/EffectiveConfigResolver";
 import { PaletteResolver } from "../services/Palettes/PaletteResolver";
 
 let root: string;
@@ -124,11 +125,7 @@ describe("external palette files", () => {
             theme: { palette: "catppuccin", variant: "italic" },
             petals: [],
         };
-        const externalOnly = new PaletteResolver(
-            config(externalOnlySource),
-            externalPalettes,
-            configPath,
-        ).resolve();
+        const externalOnly = new EffectiveConfigResolver(config(externalOnlySource), configPath).resolve(externalPalettes);
         expect(externalOnly.read("theme.active.zed.${theme.variant}")).toBe(
             "Catppuccin Mocha Italic",
         );
@@ -153,11 +150,7 @@ describe("external palette files", () => {
             petals: [],
         };
         const mixedBefore = structuredClone(mixedSource);
-        const mixed = new PaletteResolver(
-            config(mixedSource),
-            externalPalettes,
-            configPath,
-        ).resolve();
+        const mixed = new EffectiveConfigResolver(config(mixedSource), configPath).resolve(externalPalettes);
         expect(mixed.read("theme.active.zed.${theme.variant}")).toBe(
             "Kanagawa Dragon",
         );

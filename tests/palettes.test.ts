@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { JsonContent, type JsonObject, type JsonValue } from "../models/Contents/JsonContent";
+import { EffectiveConfigResolver } from "../services/EffectiveConfigResolver";
 import { PaletteResolver } from "../services/Palettes/PaletteResolver";
 
 function config(data: JsonValue) {
@@ -7,7 +8,7 @@ function config(data: JsonValue) {
 }
 
 function resolve(data: JsonValue) {
-    return new PaletteResolver(config(data)).resolve();
+    return new EffectiveConfigResolver(config(data)).resolve();
 }
 
 describe("inline palette resolution", () => {
@@ -220,6 +221,38 @@ describe("inline palette resolution", () => {
         expect(Object.hasOwn(effective.read("palettes") as JsonObject, name)).toBe(true);
     });
 
+    test.each([null, { ghostty: "Captured" }])("rejects a saved computed destination %#", active => {
+        expect(() => resolve({ theme: { active } })).toThrow("theme.active");
+    });
+});
+
+describe("PaletteResolver", () => {
+    test("combines isolated definitions and selects an entry from the returned collection", () => {
+        const night = { zed: { regular: "Night" } };
+        const dawn = { zed: { regular: "Dawn" } };
+        const source = config({ theme: { palette: "night" }, palettes: { dawn } });
+        const files = [{ name: "night", palette: night, path: "night.json" }];
+        const { palettes, selection } = new PaletteResolver(source, files).resolve();
+
+        expect(palettes).toEqual({ dawn, night });
+        expect(palettes.dawn?.zed).not.toBe(dawn.zed);
+        expect(palettes.night?.zed).not.toBe(night.zed);
+        expect(selection).toEqual({ state: "ready", value: night });
+        if (selection.state === "ready") expect(palettes.night).toBe(selection.value);
+        expect(source.read()).toEqual({ theme: { palette: "night" }, palettes: { dawn } });
+    });
+
+    test("distinguishes an absent selection from a missing named palette", () => {
+        const absent = new PaletteResolver(config({})).resolve();
+        const missing = new PaletteResolver(config({ theme: { palette: "missing" } })).resolve();
+
+        expect(absent.selection).toEqual({ state: "absent" });
+        expect(missing.selection).toEqual({
+            state: "unavailable",
+            reason: "Active palette 'missing' is not defined in 'palettes'. No palettes are defined.",
+        });
+    });
+
     test.each([
         [null, "must be a JSON object"],
         [[], "must be a JSON object"],
@@ -235,9 +268,7 @@ describe("inline palette resolution", () => {
         [{ theme: { palette: null } }, "'theme.palette' must be a string"],
         [{ theme: { palette: 3 } }, "'theme.palette' must be a string"],
         [{ theme: { palette: {} } }, "'theme.palette' must be a string"],
-        [{ theme: { active: null } }, "theme.active"],
-        [{ theme: { active: { ghostty: "Captured" } } }, "theme.active"],
     ])("rejects invalid palette shape %#", (data, message) => {
-        expect(() => resolve(data as JsonValue)).toThrow(message);
+        expect(() => new PaletteResolver(config(data as JsonValue)).resolve()).toThrow(message);
     });
 });

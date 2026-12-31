@@ -4,10 +4,7 @@ import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
 import type { EffectiveConfig } from "./models/EffectiveConfig";
 import { JsonEditor } from "./services/Editors/JsonEditor";
-import { PaletteLoader } from "./services/Palettes/PaletteLoader";
-import { PaletteResolver } from "./services/Palettes/PaletteResolver";
-import { PetalLoader } from "./services/Petals/PetalLoader";
-import { PetalResolver } from "./services/Petals/PetalResolver";
+import { EffectiveConfigResolver } from "./services/EffectiveConfigResolver";
 import { PetalBatch, type ResolvedMapping } from "./services/Petals/PetalBatch";
 import * as fh from "./utils/file";
 import { isBlankPetal, isBloomConfig, isConfiguredPetal, isPetalList } from "./utils/validation";
@@ -20,7 +17,11 @@ import { isBlankPetal, isBloomConfig, isConfiguredPetal, isPetalList } from "./u
  * call {@link clean} when you're done with the instance.
  */
 export class Bloom {
-    private constructor(private readonly _config: JsonContent) { }
+    private readonly resolver: EffectiveConfigResolver;
+
+    private constructor(private readonly _config: JsonContent) {
+        this.resolver = new EffectiveConfigResolver(_config);
+    }
 
     /**
      * Creates a Bloom instance from the configured JSON file.
@@ -71,7 +72,7 @@ export class Bloom {
     public async peek(options: PeekOptions = {}) {
         try {
             const paths = peekPaths(options);
-            const effective = paths.length ? await this.effectiveConfig() : undefined;
+            const effective = paths.length ? await this.resolver.load() : undefined;
             const outputs = effective
                 ? paths.map(path => effective.read(path))
                 : [this._config.read()];
@@ -126,7 +127,7 @@ export class Bloom {
                 hasOverrides = true;
             }
 
-            const effective = await this.effectiveConfig();
+            const effective = await this.resolver.load();
             const petals = this.effectivePetals(effective);
             await this.batch(petals, effective);
 
@@ -182,32 +183,6 @@ export class Bloom {
             throw new TypeError("The Bloom config must define valid petals and mappings.");
 
         return data;
-    }
-
-    /**
-     * Loads external palettes and builds one effective view for this command.
-     *
-     * The persisted config clone is left untouched so computed fields and
-     * external palette definitions can never be written back accidentally.
-     *
-     * @returns The effective config view used for path lookups and mappings.
-     * @throws If palette files cannot be loaded or palette resolution fails.
-     */
-    private async effectiveConfig(): Promise<EffectiveConfig> {
-        const [externalPalettes, externalPetals] = await Promise.all([
-            new PaletteLoader(fh.PALETTES_DIR).load(),
-            new PetalLoader(fh.PETALS_DIR).load(),
-        ]);
-        const withPetals = new PetalResolver(
-            this._config,
-            externalPetals,
-            fh.CONFIG_PATH,
-        ).resolve();
-        return new PaletteResolver(
-            withPetals,
-            externalPalettes,
-            fh.CONFIG_PATH,
-        ).resolve();
     }
 
     /** Reads the combined inline and external petals from the effective view. */
