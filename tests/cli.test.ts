@@ -60,6 +60,58 @@ async function expectNoWorkingCopies() {
     expect(files.filter(file => file.endsWith(".tmp"))).toEqual([]);
 }
 
+/** Exercise the real CLI in a pseudo-terminal without relying on slow disk I/O. */
+async function applyInTerminal(delay: number, env: Record<string, string | undefined> = {}) {
+    const preload = join(cwd, "delay.ts");
+    const bloom = join(dirname(entryPoint), "Bloom.ts");
+    await Bun.write(preload, `
+        import { Bloom } from ${JSON.stringify(bloom)};
+        const create = Bloom.create;
+        Bloom.create = async () => {
+            await Bun.sleep(${delay});
+            return create();
+        };
+    `);
+    const chunks: Uint8Array[] = [];
+    const child = Bun.spawn([process.execPath, "--preload", preload, entryPoint, "apply"], {
+        cwd,
+        env: { HOME: home, TMPDIR: root, TERM: "xterm-256color", ...env },
+        terminal: { data: (_, data) => chunks.push(data) },
+    });
+    try {
+        const exitCode = await child.exited;
+        return { exitCode, output: Buffer.concat(chunks).toString() };
+    } finally {
+        child.terminal?.close();
+    }
+}
+
+describe("apply progress", () => {
+    test("keeps fast applications silent", async () => {
+        expect(await applyInTerminal(0)).toEqual({ exitCode: 0, output: "" });
+    });
+
+    test("shows progress during a slow apply and restores the cursor", async () => {
+        const { exitCode, output } = await applyInTerminal(650);
+        expect(exitCode).toBe(0);
+        expect(output).toContain("Applying settings…");
+        expect(output.lastIndexOf("\x1b[?25h")).toBeGreaterThan(output.lastIndexOf("Applying settings…"));
+    });
+
+    test("clears progress before reporting a failure", async () => {
+        await Bun.write(configPath, "{");
+        const { exitCode, output } = await applyInTerminal(650);
+        expect(exitCode).toBe(1);
+        expect(output).toContain("Applying settings…");
+        expect(output).toContain("\x1b[?25h");
+        expect(output.indexOf("Error:")).toBeGreaterThan(output.lastIndexOf("\x1b[?25h"));
+    });
+
+    test.each([{ CI: "true" }, { TERM: "dumb" }])("stays silent with %j", async env => {
+        expect(await applyInTerminal(650, env)).toEqual({ exitCode: 0, output: "" });
+    });
+});
+
 describe("Bloom CLI", () => {
     test("--version prints the package version without creating a config", async () => {
         const result = await runCli(["--version"]);

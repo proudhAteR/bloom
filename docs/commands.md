@@ -75,6 +75,8 @@ For palette queries, variants, and moving palettes to files, see [Dynamic paths]
 
 Applies your config to every configured petal. Blank starter petals are skipped. Every mapping is resolved and every edit is staged before any destination or backup is touched — see [How apply works](./how-apply-works.md) for the full pipeline.
 
+If `apply` takes longer than 500 ms in an interactive terminal, Bloom shows a temporary spinner on stderr. It clears when the command finishes or before an error appears. The spinner stays hidden in CI, with `TERM=dumb`, or when stdout or stderr is redirected.
+
 Bloom updates files without reloading running apps. If an app still shows the old settings after `bloom apply`, [reload its configuration or restart it](./how-apply-works.md#reloading-apps).
 
 | Option | Config path | Type | What it does |
