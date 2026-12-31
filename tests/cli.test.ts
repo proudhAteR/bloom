@@ -57,7 +57,7 @@ async function runCli(args: string[], overrides: Record<string, string | undefin
 
 async function expectNoWorkingCopies() {
     const files = await readdir(join(root, tempName), { recursive: true });
-    expect(files.filter(file => file.endsWith(".tmp"))).toEqual([]);
+    expect(files.filter(file => file.endsWith(".tmp") || file.endsWith(".tmp.backup"))).toEqual([]);
 }
 
 /**
@@ -1402,18 +1402,19 @@ palette = 'old' # active palette
                 catppuccin: { ghostty: "Catppuccin Mocha" },
                 kanagawa: { ghostty: "Kanagawa Dragon" },
             },
+            seeds: { selected_theme: "theme.active.ghostty" },
             petals: [
                 {
                     name: "first",
                     path: first,
                     format: "ghostty",
-                    mappings: [{ from: "theme.active.ghostty", to: "theme" }],
+                    mappings: [{ from: "selected_theme", to: "theme" }],
                 },
                 {
                     name: "second",
                     path: second,
                     format,
-                    mappings: [{ from: "theme.active.ghostty", to: "theme" }],
+                    mappings: [{ from: "selected_theme", to: "theme" }],
                 },
             ],
         });
@@ -1973,6 +1974,47 @@ describe("Seed workflows across config files", () => {
             expect(await Bun.file(ghostty).text()).toContain("font-family = Lilex");
         }
         await expectUnchangedFiles(untouched);
+        await expectNoWorkingCopies();
+    });
+
+    test.each([
+        ["font", "font.face", "conflicts with a config root key"],
+        ["size", "font.missing", "Bloom config path 'size' does not exist"],
+        ["size", "fonts.${font.face}.zed.features", "Cannot convert the value for Ghostty setting 'font-size' to text"],
+    ])("preserves all files and backups when the last petal defines %s as %s", async (name, template, reason) => {
+        const { zed, ghostty, zedBackup, ghosttyBackup, externalPetal, palette } = await setupSeedWorkflow();
+        const file = await Bun.file(externalPetal).text();
+        await Bun.write(externalPetal, file.replace('"size": "font.size"', `"${name}": "${template}"`));
+        for (const backup of [zedBackup, ghosttyBackup]) {
+            await mkdir(dirname(backup), { recursive: true, mode: 0o700 });
+            await Bun.write(backup, `previous ${backup}\r\n`);
+        }
+        const snapshots = await captureFiles([
+            configPath, zed, ghostty, zedBackup, ghosttyBackup, externalPetal, palette,
+        ]);
+
+        const result = await runCli(["apply", ...overrides]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(reason);
+        await expectUnchangedFiles(snapshots);
+        await expectNoWorkingCopies();
+    });
+
+    test("resolves the last petal's seed before staging an invalid first destination", async () => {
+        const { zed, ghostty, zedBackup, ghosttyBackup, externalPetal, source } = await setupSeedWorkflow();
+        // Only Ghostty needs the selected palette. Opening Zed early would mask that error.
+        await Bun.write(configPath, source.replace('"from": "editor_theme"', '"from": "theme.palette"'));
+        await Bun.write(zed, "{ invalid JSON");
+        const snapshots = await captureFiles([configPath, zed, ghostty, externalPetal]);
+
+        const result = await runCli(["apply", "-t", "unknown"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("Petal 'ghostty', target 'theme'");
+        expect(result.stderr).toContain("Seed 'selected_theme'");
+        expect(result.stderr).toContain("Active palette 'unknown' is not defined");
+        expect(await Bun.file(zedBackup).exists()).toBe(false);
+        expect(await Bun.file(ghosttyBackup).exists()).toBe(false);
+        await expectUnchangedFiles(snapshots);
         await expectNoWorkingCopies();
     });
 });
