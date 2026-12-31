@@ -38,7 +38,7 @@ export const cli = yargs(argv)
             const overrides = opt.override(cmd);
             const bloom = await Bloom.create();
             await bloom.apply(overrides);
-        }),
+        }, "Applying settings…"),
     )
     .example("bloom edit -e nano", "Edit your config with Nano")
     .example("bloom peek -p", "List petals and their mappings")
