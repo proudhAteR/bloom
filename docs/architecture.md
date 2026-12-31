@@ -109,7 +109,7 @@ The palette selection can be ready, absent or unavailable. A ready selection sup
 1. `peekPaths()` maps `--flower` to `petals` and `--themes` to `palettes`, then appends legacy queries and positional paths. `PeekResolver` checks for repeated `--petal` flags and invalid uses of `--omit` before loading external files.
 2. Bare `peek` returns the parsed main document. Standalone `--defaults` returns a copy of the templates imported from `config/default-seeds.json`. Both skip external files and seed validation.
 3. For other requests, `PeekResolver` loads one effective view. `EffectiveConfig.ctx(name)` matches an exact petal name and returns its combined index. Zero matches and ambiguous names are errors. A standalone `--petal` reads the definition at that index.
-4. `PeekResolver.listings()` places bundled definitions before user templates. `EffectiveConfig.listSeeds()` can filter local declarations by index. The bundled listing stays the same for every petal. `EffectiveConfig.read()` uses the same context for every path query.
+4. `PeekResolver.listings()` places bundled definitions before user templates. `EffectiveConfig.listSeeds()` filters local declarations by index when requested and deep-copies the listing so changes to nested fallback pairs cannot affect later reads. The bundled listing stays the same for every petal. `EffectiveConfig.read()` uses the same context for every path query.
 5. `PeekFormatter.petals()` applies `--omit` to copies of the requested definitions. Explicit queries keep their full values, even when a command also lists filtered petals. `print()` handles JSON indentation, optional highlighting and `undefined` output.
 
 ### `bloom apply`
@@ -130,7 +130,11 @@ Validation uses a small set of guards in `utils/validation.ts`: a petal is eithe
 
 `PetalResolver.resolveWithOrigins()` keeps the source file or inline index of each petal alongside the combined list. Two inline entries named `zed` can define different local seeds. Each entry looks up its own declarations first, then falls back to the global registry. The origin metadata stays outside the JSON document.
 
-`SeedSourceResolver` protects bundled aliases and effective root keys. Bloom reserves `petals` even when the main config omits it so an alias cannot supply the list of destinations for `apply`. `SeedResolver` checks identifiers, source paths and direct references to other seeds at registration. It reads selector values only when a lookup uses the seed.
+`SeedSourceResolver` protects bundled aliases and effective root keys. Bloom reserves `petals` even when the main config omits it so an alias cannot supply the list of destinations for `apply`.
+
+`isSeedValue()` accepts a single path string or a pair of `path` and `fallback` strings. Computed paths still accept a single string only. At registration, `SeedResolver` validates both templates, rejects direct seed references and stores each template’s selectors without evaluating them.
+
+`SeedResolver.resolveTarget()` reads the primary path first. Only an `undefined` target triggers a fallback read. Selector errors and unavailable computed values propagate immediately. A local declaration replaces the complete global declaration for that petal, so any fallback comes from the same scope as the primary path.
 
 A computed path such as `theme.active` becomes part of the effective document. A seed such as `active_palette` expands only at the start of a source path. The resolver reads the target before traversing the suffix. Placeholders in that suffix read from the config root. A missing static child returns `undefined` for a query and raises a mapping error with the seed, template and declaration site during `apply`.
 

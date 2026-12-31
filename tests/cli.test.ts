@@ -1897,6 +1897,168 @@ describe("Omitting petal fields", () => {
     });
 });
 
+describe("Seed fallback workflows", () => {
+    const definition = {
+        path: "font.${petal.name}.features.${font.face}",
+        fallback: "font.${petal.name}.features.default",
+    };
+    const lilex = { liga: true, calt: true, cv01: true, cv02: true };
+
+    /**
+     * Sets up an inline Zed petal and an external Ghostty petal that share a
+     * font selection. Only Lilex has an explicit entry in either feature table.
+     *
+     * @param local Optional per-petal overrides of the global feature declaration.
+     * @returns The main config's original text and paths for byte comparisons.
+     */
+    async function setupFontFallbacks(local: { zed?: typeof definition; ghostty?: typeof definition } = {}) {
+        const zed = join(home, "settings.json");
+        const ghostty = join(home, "config");
+        const externalPetal = join(dirname(configPath), "petals", "ghostty.json");
+        const zedBackup = join(root, tempName, "zed", "previous.json");
+        const ghosttyBackup = join(root, tempName, "ghostty", "previous.ghostty");
+        const config = {
+            font: {
+                face: "Lilex",
+                zed: { features: { default: { calt: true }, Lilex: lilex } },
+                ghostty: { features: { default: "calt", Lilex: "liga,calt,cv01,cv02" } },
+            },
+            seeds: { font_features: definition },
+            petals: [{
+                name: "zed", path: "~/settings.json",
+                seeds: local.zed && { font_features: local.zed },
+                mappings: [
+                    { from: "font.face", to: "buffer_font_family" },
+                    { from: "font_features", to: "buffer_font_features" },
+                ],
+            }],
+        };
+        const source = "// Keep the fallback templates\r\n" + JSON.stringify(config, null, 2).replaceAll("\n", "\r\n") + "\r\n";
+        await Bun.write(configPath, source);
+        await mkdir(dirname(externalPetal));
+        await Bun.write(externalPetal, JSON.stringify({
+            path: "~/config", format: "ghostty",
+            seeds: local.ghostty && { font_features: local.ghostty },
+            mappings: [
+                { from: "font.face", to: "font-family" },
+                { from: "font_features", to: "font-feature" },
+            ],
+        }, null, 4));
+        await Bun.write(zed, '{\r\n  // Keep this comment\r\n  "tab_size": 2\r\n}\r\n');
+        await Bun.write(ghostty, "# Terminal\nwindow-padding-x = 8\nfont-feature = old\n");
+        return { zed, ghostty, externalPetal, zedBackup, ghosttyBackup, source };
+    }
+
+    test("lists both templates without reading a missing selector or printing partial query results", async () => {
+        const local = { path: "profiles.${missing}", fallback: "font.ghostty.features.default" };
+        const { zed, ghostty, externalPetal } = await setupFontFallbacks({ ghostty: local });
+        const files = await captureFiles([configPath, externalPetal, zed, ghostty]);
+        const listing = await runCli(["peek", "--seeds"]);
+        expect(listing.exitCode).toBe(0);
+        expect(JSON.parse(listing.stdout)).toEqual({
+            global: { font_features: definition },
+            petals: [{ name: "ghostty", seeds: { font_features: local } }],
+        });
+
+        const failed = await runCli(["peek", "--seeds", "-p", "ghostty", "font.face", "font_features"]);
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stdout).toBe("");
+        expect(failed.stderr).toContain("Missing reference 'missing'");
+        expect(failed.stderr).toContain(externalPetal);
+        await expectUnchangedFiles(files);
+        await expectNoWorkingCopies();
+    });
+
+    test("switches between typed defaults and Lilex while preserving templates and pre-edit bytes", async () => {
+        const { zed, ghostty, externalPetal, zedBackup, ghosttyBackup, source } = await setupFontFallbacks();
+        const definitions = await captureFiles([externalPetal]);
+        const preview = await runCli(["peek", "-p", "ghostty", "font_features"]);
+        expect(preview.stdout).toBe('"liga,calt,cv01,cv02"\n');
+
+        // Repeat the same fallback before restoring the explicit Lilex settings.
+        let previousFace: string | undefined;
+        for (const face of ["Fira Code", "Fira Code", "Lilex"]) {
+            const originals = await captureFiles([zed, ghostty]);
+            const result = await runCli(["apply", "-f", face]);
+            expect(result.stderr).toBe("");
+            expect(result.exitCode).toBe(0);
+            const features = face === "Lilex" ? lilex : { calt: true };
+            const terminal = face === "Lilex" ? "liga,calt,cv01,cv02" : "calt";
+            const editor = await Bun.file(zed).text();
+            expect(editor).toContain("// Keep this comment");
+            expect(JSONC.parse(editor)).toEqual({
+                tab_size: 2, buffer_font_family: face, buffer_font_features: features,
+            });
+            expect(await Bun.file(ghostty).text()).toBe(
+                `# Terminal\nwindow-padding-x = 8\nfont-feature = ${terminal}\nfont-family = ${face}\n`,
+            );
+            expect(await Bun.file(configPath).text()).toBe(source.replace('"face": "Lilex"', `"face": "${face}"`));
+            expect(await Bun.file(zedBackup).bytes()).toEqual(originals.get(zed)!);
+            expect(await Bun.file(ghosttyBackup).bytes()).toEqual(originals.get(ghostty)!);
+            if (face === previousFace) await expectUnchangedFiles(originals);
+            previousFace = face;
+            expect(JSON.parse((await runCli(["peek", "-p", "zed", "font_features"])).stdout)).toEqual(features);
+            expect(JSON.parse((await runCli(["peek", "-p", "ghostty", "font_features"])).stdout)).toBe(terminal);
+            await expectUnchangedFiles(definitions);
+            await expectNoWorkingCopies();
+        }
+    });
+
+    test("uses a local fallback only for the external petal that declares it", async () => {
+        const local = { ...definition, fallback: "font.ghostty.features.Lilex" };
+        const { zed, ghostty, externalPetal } = await setupFontFallbacks({ ghostty: local });
+        const original = await captureFiles([externalPetal]);
+        const result = await runCli(["apply", "-f", "Fira Code"]);
+        expect(result.exitCode).toBe(0);
+        expect(JSONC.parse(await Bun.file(zed).text())).toEqual({
+            tab_size: 2, buffer_font_family: "Fira Code", buffer_font_features: { calt: true },
+        });
+        expect(await Bun.file(ghostty).text()).toContain("font-feature = liga,calt,cv01,cv02\n");
+        await expectUnchangedFiles(original);
+        await expectNoWorkingCopies();
+    });
+
+    test("previews an inline fallback without changing the global seed in another petal", async () => {
+        const local = { path: "font.zed.custom", fallback: "font.zed.features.default" };
+        const { source } = await setupFontFallbacks({ zed: local });
+        const listing = await runCli(["peek", "-p", "zed", "--seeds"]);
+        expect(JSON.parse(listing.stdout)).toEqual({
+            global: { font_features: definition },
+            petals: [{ name: "zed", seeds: { font_features: local } }],
+        });
+        const zed = await runCli(["peek", "-p", "zed", "font_features"]);
+        const ghostty = await runCli(["peek", "-p", "ghostty", "font_features"]);
+        expect(JSON.parse(zed.stdout)).toEqual({ calt: true });
+        expect(JSON.parse(ghostty.stdout)).toBe("liga,calt,cv01,cv02");
+        expect(await Bun.file(configPath).text()).toBe(source);
+        await expectNoWorkingCopies();
+    });
+
+    test.each([
+        ["validation", "", "Invalid seed 'font_features'"],
+        ["resolution", "font.ghostty.features.absent", "Neither 'font.ghostty.features.Fira Code' nor fallback 'font.ghostty.features.absent' exists."],
+        ["staging", "font.zed.features.default", "Cannot convert the value for Ghostty setting 'font-feature' to text"],
+    ])("preserves destinations, backups and saved choices when %s fails for a fallback", async (stage, fallback, reason) => {
+        const local = { ...definition, fallback };
+        const { zed, ghostty, externalPetal, zedBackup, ghosttyBackup } = await setupFontFallbacks({ ghostty: local });
+        for (const path of [zedBackup, ghosttyBackup]) {
+            await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+            await Bun.write(path, `Previous backup: ${path}\r\n`);
+        }
+        const files = await captureFiles([configPath, externalPetal, zed, ghostty, zedBackup, ghosttyBackup]);
+        const result = await runCli(["apply", "-f", "Fira Code"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(reason);
+        if (stage === "validation") expect(result.stderr).toContain(externalPetal);
+        if (stage === "resolution") {
+            expect(result.stderr).toContain("Petal 'ghostty', target 'font-feature'");
+            expect(result.stderr).toContain(`Seed 'font_features' from '${externalPetal}'`);
+        }
+        await expectUnchangedFiles(files);
+        await expectNoWorkingCopies();
+    });
+});
+
 describe("Seed workflows across config files", () => {
     const overrides = ["-t", "kanagawa", "-v", "italic", "-f", "JetBrains Mono", "-s", "16"];
 

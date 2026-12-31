@@ -37,7 +37,7 @@ The starter includes four sections. Bloom needs at least one petal either inline
 
 | Field | Purpose |
 | --- | --- |
-| `seeds` | Optional map of [global seed names to source paths](#seeds). |
+| `seeds` | Optional [global seed definitions](#seeds). Each name maps to a path or a pair of primary and fallback paths. |
 | `petals` | Inline array of apps Bloom can edit. Optional when petals live in `~/.config/bloom/petals/*.json`. |
 | `font.face` | Font family name. Targeted by `bloom apply -f`. |
 | `font.size` | Font size. Targeted by `bloom apply -s`. |
@@ -182,51 +182,62 @@ Two files cannot define the same palette name, and an external file also cannot 
 
 A **seed** gives a source path a reusable name. Add a `seeds` object to `config.json` for shared definitions or to a petal for local ones. Edit these maps directly. Bloom reads them the next time you run a query or apply your settings.
 
+For a single path, use a string such as `"family": "font.face"`. To supply an alternative when the selected value is missing, give the seed two paths named `path` and `fallback`. You can use both forms in the same map.
+
 ### Share a font across applications
 
-Zed takes an object of font features. Ghostty takes a string. Keep both values under the selected font and let each petal pick its own settings.
+Zed takes an object of font features. Ghostty takes a string. Give each app a default and add entries only for families that need different features. Here Lilex enables four features and every other family gets `calt`.
 
 In `~/.config/bloom/config.json`, define a shared font and an inline Zed petal.
 
 ```json
 {
-    "font": { "face": "Lilex", "size": 14 },
-    "fonts": {
-        "Lilex": {
-            "zed": { "features": { "liga": true, "calt": true } },
-            "ghostty": { "features": "liga,calt" }
+    "font": {
+        "face": "Lilex",
+        "size": 13,
+        "zed": {
+            "features": {
+                "default": { "calt": true },
+                "Lilex": { "liga": true, "calt": true, "cv01": true, "cv02": true }
+            }
+        },
+        "ghostty": {
+            "features": {
+                "default": "calt",
+                "Lilex": "liga,calt,cv01,cv02"
+            }
         }
     },
     "seeds": {
-        "family": "font.face",
-        "selected_font": "fonts.${font.face}",
-        "active_font": "fonts.${font.face}.${petal.name}"
+        "font_features": {
+            "path": "font.${petal.name}.features.${font.face}",
+            "fallback": "font.${petal.name}.features.default"
+        }
     },
     "petals": [
         {
             "name": "zed",
             "path": "~/.config/zed/settings.json",
-            "seeds": { "features": "fonts.${font.face}.zed.features" },
             "mappings": [
-                { "from": "family", "to": "buffer_font_family" },
-                { "from": "features", "to": "buffer_font_features" }
+                { "from": "font.face", "to": "buffer_font_family" },
+                { "from": "font.size", "to": "buffer_font_size" },
+                { "from": "font_features", "to": "buffer_font_features" }
             ]
         }
     ]
 }
 ```
 
-In `~/.config/bloom/petals/ghostty.json`, use the same global `family` seed and define a local name for the font size. The filename supplies `ghostty` for `${petal.name}`.
+In `~/.config/bloom/petals/ghostty.json`, use the same `font_features` seed. The filename supplies `ghostty` for `${petal.name}` in both paths.
 
 ```json
 {
     "path": "~/.config/ghostty/config",
     "format": "ghostty",
-    "seeds": { "size": "font.size" },
     "mappings": [
-        { "from": "family", "to": "font-family" },
-        { "from": "size", "to": "font-size" },
-        { "from": "active_font.features", "to": "font-feature" }
+        { "from": "font.face", "to": "font-family" },
+        { "from": "font.size", "to": "font-size" },
+        { "from": "font_features", "to": "font-feature" }
     ]
 }
 ```
@@ -235,21 +246,21 @@ Preview the values before editing either application file.
 
 | Command | Result |
 | --- | --- |
-| `bloom peek family` | `"Lilex"` |
-| `bloom peek selected_font.zed.features` | `{ "liga": true, "calt": true }` |
-| `bloom peek -p zed features` | The same object, through Zed’s local seed |
-| `bloom peek -p ghostty active_font.features` | `"liga,calt"` |
-| `bloom peek -p ghostty size` | `14` |
-| `bloom peek active_font.features` | `undefined` because the template needs a petal |
+| `bloom peek font.face` | `"Lilex"` |
+| `bloom peek -p zed font_features` | `{ "liga": true, "calt": true, "cv01": true, "cv02": true }` |
+| `bloom peek -p ghostty font_features` | `"liga,calt,cv01,cv02"` |
+| `bloom peek font_features` | `undefined` because the seed needs a petal |
 
-Use `bloom peek --seeds` to inspect the templates themselves. To switch fonts with `bloom apply -f`, first add a matching entry under `fonts` for the new family with the settings each app uses.
+If Fira Code is installed, `bloom apply -f "Fira Code"` switches both apps and uses their defaults. Bloom saves the new family in `font.face`. The feature tables stay unchanged. To customize Fira Code for Zed alone, add a `"Fira Code"` entry under `font.zed.features`. Ghostty continues using its default.
+
+The key `default` works because the fallback path names it explicitly. You can point `fallback` at any valid source path. See [how Bloom chooses a fallback](./dynamic-paths.md#seed-fallbacks) and [example command output](./commands.md#inspect-font-fallbacks).
 
 ### Scope and naming rules
 
-- A global seed works in every petal. A query can use it without `--petal` if its template needs no petal name.
-- A local seed belongs to one petal. It takes precedence over a global user seed of the same name. For example, add `"family": "font.editor"` to Zed’s `seeds` and set `font.editor` to `"JetBrains Mono"`. Zed now reads that family while Ghostty and `bloom peek family` still read `"Lilex"`.
+- A global seed works in every petal. If either path uses `${petal.name}`, pass `--petal` when querying it.
+- A local seed belongs to one petal and replaces the entire global user declaration of the same name in that scope. For example, add `"seeds": { "font_features": "font.zed.features.default" }` to the Zed petal to always use Zed’s default. Ghostty keeps using the global pair.
 - Names start with an ASCII letter or underscore and continue with letters, digits or underscores. Bloom reserves `active_palette`, `petals`, effective root keys such as `font` and `palettes`, and the unsafe names `__proto__`, `prototype` and `constructor`.
-- Give each seed a nonblank source path. It can start from ordinary config data or a computed path such as `theme.active`. A seed cannot point to itself or another seed. For example, use `fonts.${font.face}.zed.features` in a definition, even though `selected_font.zed.features` works as a query.
+- Use a nonblank path string or an object containing exactly `path` and `fallback`, both nonblank strings. Each path can start from ordinary config data or a computed path such as `theme.active`. Neither path can start with a seed name.
 - Bloom checks declarations when building the effective view. It reads the target only when you use the seed, so an unused template can refer to a selection you have yet to make.
 
 ## Built-in paths and seeds

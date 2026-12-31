@@ -32,7 +32,20 @@ Run `bloom peek --defaults` to inspect the templates Bloom embeds in the executa
 
 To see what the templates select, run `bloom peek theme.active` for the whole palette or `bloom peek -p zed active_palette` for Zed’s entry. Use `bloom peek --seeds` to inspect [your own aliases](./configuration.md#seeds). Bloom keeps computed values in memory and never saves resolved values or bundled definitions to its config.
 
-### Follow a lookup
+## Seed fallbacks
+
+The [shared font example](./configuration.md#share-a-font-across-applications) uses one seed to select each app’s features. For `bloom peek -p zed font_features` with Fira Code selected, Bloom follows these steps.
+
+1. Expand `path` to `font.zed.features.Fira Code`. A missing or invalid selector such as an empty `font.face` stops the query here.
+2. Read the expanded path. Any existing JSON value wins, including `false`, `0`, `""` and `null`.
+3. If the target is absent, expand and read `fallback` in the same petal context. Here `font.zed.features.default` supplies `{ "calt": true }`. If both targets are absent, the error names [both attempted paths](./troubleshooting.md#both-seed-targets-are-missing).
+4. Read any suffix from the chosen value. For example, `bloom peek -p zed font_features.cv01` prints `undefined` for Fira Code because the default contains only `calt`.
+
+Bloom chooses one complete value. If you add `"Fira Code": { "liga": true }`, then `font_features.calt` is missing for that family even though the default defines it. A missing static child prints `undefined` in a query and fails a required mapping.
+
+Bloom validates both templates up front and reads fallback selectors only when needed. If either template uses `${petal.name}`, the seed needs a petal context. A malformed template or a named but unavailable palette still produces an error when checked.
+
+## Follow a lookup
 
 For the Zed petal below, `bloom peek -p zed 'active_palette.${theme.variant}'` follows these steps.
 

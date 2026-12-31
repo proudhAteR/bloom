@@ -70,9 +70,42 @@ bloom peek -p zed --seeds
 
 Both listings show templates without evaluating their targets. Try `bloom peek --defaults -p zed active_palette` to see the bundled templates followed by Zed’s resolved palette entry.
 
-With `-p zed`, `--seeds` keeps all global definitions alongside Zed’s local ones. If both define `family`, `bloom peek -p zed family` uses the local definition. See the [font example](./configuration.md#share-a-font-across-applications).
+With `-p zed`, `--seeds` keeps all global definitions alongside Zed’s local ones. If both define `font_features`, `bloom peek -p zed font_features` uses the local definition.
 
 `--omit` only filters displayed petal definitions. For example, `bloom peek -f -o mappings 'petals[0].mappings'` prints a summary of all petals and then the first petal’s full mappings. A seed listing or a path alone cannot be filtered with `--omit`.
+
+### Inspect font fallbacks
+
+In the [shared font example](./configuration.md#share-a-font-across-applications), `--seeds` shows both paths as written. A query with `-p ghostty` shows the value Ghostty receives for the selected family.
+
+```console
+$ bloom peek --seeds
+{
+  "global": {
+    "font_features": {
+      "path": "font.${petal.name}.features.${font.face}",
+      "fallback": "font.${petal.name}.features.default"
+    }
+  },
+  "petals": []
+}
+$ bloom peek -p ghostty font_features
+"liga,calt,cv01,cv02"
+```
+
+The following `apply` command updates both applications and saves Fira Code as the selected family. Since neither app has a Fira Code entry, each uses its own default. Ghostty receives a string and Zed receives an object.
+
+```console
+$ bloom apply -f "Fira Code"
+$ bloom peek -p ghostty font_features
+"calt"
+$ bloom peek -p zed font_features
+{
+  "calt": true
+}
+```
+
+Run `bloom apply -f Lilex` to switch back. To inspect the default values without changing any files, run `bloom peek font.ghostty.features.default font.zed.features.default`.
 
 ### Inspect the active palette
 

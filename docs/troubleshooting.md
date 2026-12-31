@@ -101,13 +101,25 @@ Start with the name of the petal that owns the mapping. For the [shared font exa
 ```sh
 bloom peek -p zed
 bloom peek -p zed --seeds
-bloom peek -p zed features
-bloom peek selected_font.zed.features
+bloom peek -p zed font_features
+bloom peek font.face font.zed.features
 ```
 
-The first command shows the complete definition. The second lists global and local templates separately. If both scopes define the same name, the local template wins for that petal. The last two commands should print the same features object.
+The first command shows the complete petal definition. The second lists global and local templates separately. If both scopes define the same name, the local declaration wins for that petal. Compare the third command’s result with the selected family and Zed’s feature table from the last command.
 
-Without `--petal`, a local seed or a global template using `${petal.name}` is inactive. A missing static child prints `undefined` during a query and fails during `apply`. If you see a seed error, read the template and its source location, then check each selector with a direct query such as `bloom peek font.face`.
+Without `--petal`, a local seed or a global seed using `${petal.name}` in either path is inactive. Bloom chooses a target before reading any child fields. A missing static child prints `undefined` during a query and fails during `apply`.
+
+### Both seed targets are missing
+
+If Ghostty has neither a Fira Code entry nor a default, an attempt to switch to Fira Code fails with a message ending in the following diagnostic.
+
+```text
+Neither 'font.ghostty.features.Fira Code' nor fallback 'font.ghostty.features.default' exists.
+```
+
+Run `bloom peek font.ghostty.features` and check the spelling of both keys. Restore `"default": "calt"` in that table to cover all unlisted families, or add a `"Fira Code"` entry for this family alone. A failed `apply` leaves the previous family selected, so `bloom peek font.face` may show a different family from the one in the error.
+
+If the error says `Missing reference 'font.face'`, set `font.face` to a nonblank family name. Bloom needs that selector to construct the primary path before it can [choose a fallback](./dynamic-paths.md#seed-fallbacks).
 
 ### `Unknown petal 'zed'.` or `Petal 'zed' is ambiguous.`
 
@@ -115,13 +127,13 @@ Run `bloom peek --flower -o mappings` to see the combined list. Match the exact 
 
 ### `Invalid seed` or `Expected 'seeds' ... to be an object.`
 
-Check the file and inline index named in the error. Each `seeds` object maps [simple names](./configuration.md#scope-and-naming-rules) to nonblank path strings. Rename a seed that conflicts with a root field or bundled name. For example, use `family` for `font.face` so the `font` root remains accessible.
+Check the file and inline index named in the error. Each `seeds` object maps [simple names](./configuration.md#scope-and-naming-rules) to nonblank path strings or objects with exactly two fields, `path` and `fallback`. Both fields must be nonblank paths. To use the literal value `"calt"`, store it in the config and point `fallback` to its location. Rename a seed that conflicts with a root field or bundled name.
 
 Bloom checks names and path syntax before it can list definitions. If `--seeds` fails, inspect the parsed main config with bare `bloom peek` or open the external file named in the error.
 
-### `Definition 'features' ... cannot reference seed 'active_font'.`
+### `Definition 'features' ... cannot reference seed 'font_features'.`
 
-A source path can expand one leading seed. Use `active_font.features` directly as a mapping source, or define `features` with the full path `fonts.${font.face}.${petal.name}.features`. Wrapping a seed name in `${...}` would look for a config field with that name.
+A source path can expand one leading seed. Use `font_features` directly in a mapping’s `from` field. Both `path` and `fallback` must point to config data. Wrapping a seed name in `${...}` would look for a config field with that name.
 
 ### `Use --omit when displaying a petal with --petal or --flower.`
 
