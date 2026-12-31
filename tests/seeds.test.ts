@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { JsonContent, type JsonObject } from "../models/Contents/JsonContent";
 import type { SeedMap } from "../models/Seed";
-import { SeedResolver } from "../services/SeedResolver";
+import { SeedResolver } from "../services/Seeds/SeedResolver";
 
 function config(data: JsonObject = {}) {
     return new JsonContent("effective", data, new ArrayBuffer(0));
@@ -83,6 +83,7 @@ describe("Seed lookup", () => {
             { origin: "fish.json", petal: "fish", seeds: { local: "colors.editor" } },
         ]);
         expect(seeds.readPath("accent", "zed")).toBe("purple");
+        expect(seeds.readMapping("accent", { name: "zed", index: 0 })).toBe("purple");
         expect(seeds.readPath("accent", "fish")).toBe("blue");
         expect(seeds.readPath("accent")).toBe("blue");
         expect(seeds.readPath("local", "zed")).toBe("blue");
@@ -229,5 +230,25 @@ describe("Selection results during materialization", () => {
         });
         expect(calls).toEqual(["profiles"]);
         expect(seeds.readPath("view")).toEqual({ profile: { size: 12 }, size: 12 });
+    });
+});
+
+describe("Required seed reads", () => {
+    test("keeps a static query miss optional and reports the original seed for a required child", () => {
+        const seeds = resolver({ font: {} }, { profile: "font" });
+        expect(seeds.readPath("profile.size")).toBeUndefined();
+        expect(() => seeds.readMapping("profile.size", { name: "zed", index: 0 }))
+            .toThrow("Seed 'profile' from 'config.json' using 'font': Bloom config path 'profile.size' does not exist.");
+    });
+
+    test.each(["a..b", "a[bad]", "a[", "a.${b..c}", "a.${index[}", "a.__proto__", "a.${constructor}"])(
+        "rejects the unused malformed path %s during registration", template => {
+            expect(() => resolver({}, { profile: template })).toThrow("Invalid seed 'profile' in 'config.json'");
+        },
+    );
+
+    test("validates dynamic indices without requiring selector data at registration", () => {
+        const seeds = resolver({ list: ["${literal}"], index: 0 }, { first: "list[${index}]", unused: "list[${absent}]" });
+        expect(seeds.readMapping("first", { name: "zed", index: 0 })).toBe("${literal}");
     });
 });

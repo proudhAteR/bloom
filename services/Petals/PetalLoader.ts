@@ -1,9 +1,9 @@
-import { printParseErrorCode, parse, type ParseError } from "jsonc-parser";
+import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PetalFile } from "../../models/BloomConfig";
 import type { JsonValue } from "../../models/Contents/JsonContent";
-import { isConfiguredPetal, isRecord } from "../../utils/validation";
+import { assertSeedMap, isConfiguredPetal, isRecord } from "../../utils/validation";
 
 /**
  * Loads optional one-petal JSON files from a directory.
@@ -78,13 +78,15 @@ export class PetalLoader {
         }
 
         const errors: ParseError[] = [];
-        const value = parse(source, errors, { allowTrailingComma: true }) as JsonValue | undefined;
+        // Tree decoding preserves own keys such as __proto__ for seed validation.
+        const tree = parseTree(source, errors, { allowTrailingComma: true });
         if (errors.length > 0) {
             const first = errors[0]!;
             throw new SyntaxError(
                 `Invalid petal file '${path}': ${printParseErrorCode(first.error)} at offset ${first.offset}.`,
             );
         }
+        const value = tree && getNodeValue(tree) as JsonValue;
         if (!isRecord(value)) {
             throw new TypeError(
                 `Invalid petal file '${path}': expected one JSON object containing a petal definition.`,
@@ -98,6 +100,7 @@ export class PetalLoader {
             );
         }
 
+        if (value.seeds !== undefined) assertSeedMap(value.seeds, path);
         const petal = { ...value, name };
         if (!isConfiguredPetal(petal)) {
             throw new TypeError(

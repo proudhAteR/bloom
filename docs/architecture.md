@@ -38,7 +38,6 @@ models/
 services/
   ConfigPathResolver.ts     ${...} interpolation for config paths
   EffectiveConfigResolver.ts  Builds one isolated view for queries or mappings
-  SeedResolver.ts           Scoped seed lookups and computed paths
   Definitions/
     DefinitionRegistry.ts   Records names and origins and reports duplicate declarations
     SelectionResolver.ts    Resolves a literal key or reports an absent or unavailable selection
@@ -55,6 +54,9 @@ services/
     PetalBatch.ts           Stages, commits and cleans up a multi-petal apply
     PetalLoader.ts          Loads external petal files
     PetalResolver.ts        Combines inline and external petals and checks for duplicates
+  Seeds/
+    SeedSourceResolver.ts   Collects global and local declarations with their origins
+    SeedResolver.ts         Registers scoped aliases and materializes computed paths
 utils/
   cli.ts                    ASCII banner/menu, color, error reporting
   file.ts                   ~ expansion, paths, config/palette/petal paths, seeding, editor spawn
@@ -85,6 +87,7 @@ Every real command creates a `Bloom` instance with `Bloom.create()`:
 - `peekPaths()` walks the options in declaration order (`petals`, `themes`, `query`), expanding boolean flags to their config paths and keeping repeated query values in order.
 - With no selections, `Bloom.peek()` prints the parsed on-disk config without loading palette or petal files.
 - With any selection, `Bloom.peek()` builds the effective view once, reads each path with `EffectiveConfig.read()`, serializes each result with `JSON.stringify(value, null, 2)`, and optionally colorizes it with `json-colorizer`. Missing active palettes get an explicit diagnostic from the effective view.
+- A query such as `bloom peek -q 'selected_font.zed.features'` can use a global seed. Local seeds and definitions that need `${petal.name}` are inactive without a petal.
 - All paths are resolved before anything is printed. `finally` cleans up the temporary config clone.
 
 ### `bloom apply`
@@ -92,14 +95,22 @@ Every real command creates a `Bloom` instance with `Bloom.create()`:
 `Bloom.apply(overrides)` is the core flow:
 
 1. Each override is written into the original in-memory config clone (`font.face`, `font.size`, `theme.palette`, `theme.variant`).
-2. `EffectiveConfigResolver.load()` builds one view for the entire batch. `PetalResolver` creates the isolated working document with combined petals. `PaletteResolver` returns the combined palettes and the selection result. `SeedResolver` uses that result to populate `theme.active` on the working document. A saved computed destination is rejected. A missing named palette only fails reads that depend on it.
-3. `effectivePetals()` reads the combined `petals` array from the effective view, validates it with `isPetalList()`, and filters out blank inline petals with `isBlankPetal()`.
-4. `resolveMappings()` reads every mapping's `from` path against the effective view with `${...}` support and wraps failures with the petal name and destination. `EffectiveConfig.read()` passes the petal name to `SeedResolver`, which expands a leading `active_palette` to `theme.active.<petal name>`. Bloom copies each value with `structuredClone()` so one mapping cannot mutate shared config data.
+2. `EffectiveConfigResolver.load()` builds one view for the entire batch. `PetalResolver` creates the isolated working document with combined petals. `PaletteResolver` returns the combined palettes and the selection result. `SeedSourceResolver` collects user declarations and their origins. `SeedResolver` registers them alongside the bundled seeds and uses the selection result to populate `theme.active` on the working document. A saved computed destination is rejected. A missing named palette only fails reads that depend on it.
+3. `effectivePetals()` reads the combined `petals` array from the effective view, validates it with `isPetalList()`, and records each index before filtering out blank inline petals with `isBlankPetal()`.
+4. `resolveMappings()` reads every mapping's `from` path against the effective view with `${...}` support and wraps failures with the petal name and destination. `EffectiveConfig.readMapping()` passes a `PetalContext` to `SeedResolver`. The index selects the local registry, and the literal name binds `${petal.name}` inside the definition. Bloom copies each value with `structuredClone()` so one mapping cannot mutate shared config data.
 5. `PetalBatch.stage()` picks an editor from the petal's `format` or its path extension, resolves `realpath`, clones the target through the editor, applies all mappings in memory, and writes a temporary working file. The `latestByPath` map links a real path to the newest staged working file so petals sharing a target chain their edits.
 6. `PetalBatch.commit()` writes each petal's `previous.<extension>` backup from its captured snapshot and then copies the working file to the destination, in config order.
 7. The batch cleans up its working files in a `finally` block. After a successful batch, Bloom saves only the requested overrides from the original config clone. A separate `finally` block cleans up the config clone.
 
 Validation uses a small set of guards in `utils/validation.ts`: a petal is either completely blank or a configured petal with non-blank `name` and `path`, a valid optional `format`, and at least one mapping with non-blank `from` and `to`. The palette and petal services validate external files and check for duplicate names. `SeedResolver` reports deferred selection errors when a query or a mapping needs an unavailable value.
+
+### Seed resolution
+
+`PetalResolver.resolveWithOrigins()` keeps the source file or inline index of each petal alongside the combined list. Two inline entries named `zed` can define different local seeds. Each entry looks up its own declarations first, then falls back to the global registry. The origin metadata stays outside the JSON document.
+
+`SeedSourceResolver` protects bundled aliases and effective root keys. Bloom reserves `petals` even when the main config omits it so an alias cannot supply the list of destinations for `apply`. `SeedResolver` checks identifiers, source paths and direct references to other seeds at registration. It reads selector values only when a lookup uses the seed.
+
+A computed path such as `theme.active` becomes part of the effective document. A seed such as `active_palette` expands only at the start of a source path. The resolver reads the target before traversing the suffix. Placeholders in that suffix read from the config root. A missing static child returns `undefined` for a query and raises a mapping error with the seed, template and declaration site during `apply`.
 
 ## The content/editor model
 
@@ -109,7 +120,7 @@ Bloom separates **what a file contains** from **how it is read and cloned**:
 - **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements `clone()`. Each editor implements `parse()` to validate the file and return its content. Once parsing succeeds, `clone()` writes the exact snapshot bytes to the temporary working file.
 - **`SourceLines`** (`models/SourceLines.ts`) splits and rejoins source text while preserving original line endings.
 - **`PetalBatch`** owns editor selection and the stage/commit lifecycle.
-- **`EffectiveConfigResolver`** coordinates the loaders and resolvers. It registers the bundled definitions from `config/default-seeds.json` and returns an **`EffectiveConfig`** for read-only lookups. External definitions and computed values stay separate from the config clone that `Bloom.apply()` saves.
+- **`EffectiveConfigResolver`** coordinates the loaders and resolvers. It combines user seeds with the bundled definitions from `config/default-seeds.json` and returns an **`EffectiveConfig`** for read-only lookups. External definitions and computed values stay separate from the config clone that `Bloom.apply()` saves.
 
 Current format-specific behavior:
 
@@ -198,10 +209,11 @@ bun test
 
 - `tests/cli.test.ts` spawns `bun index.ts ...` as a subprocess with a temporary `HOME` and `TMPDIR`, so tests never touch your real config or app files. It covers config seeding, editor selection, peek output and ordering, apply staging/commit, placeholders, symlinks, shared destinations, backup paths, format inference, palette and petal sources, variants, failure/recovery behavior, and help output.
 - `tests/services/Definitions/` covers registration order, duplicate diagnostics, literal keys and selection results.
+- `tests/services/Seeds/` covers user declaration shapes, reserved names and scope origins.
 - `tests/seeds.test.ts` covers scoped seeds, computed values, deferred errors and isolation of selected objects.
 - `tests/configPath.test.ts` exercises `${...}` interpolation: static paths, combined selectors, literal keys, escaping, malformed and recursive placeholders, and invalid selector types.
 - `tests/services/EffectiveConfigResolver.test.ts` checks source isolation, pending overrides, external file reloads and computed destination conflicts.
-- `tests/palettes.test.ts` covers inline palette resolution, empty/absent sections, invalid shapes, selection changes, variants, dotted names, the petal-scoped `active_palette` macro, and source immutability.
+- `tests/palettes.test.ts` covers inline palette resolution, empty/absent sections, invalid shapes, selection changes, variants, dotted names, the contextual `active_palette` seed, and source immutability.
 - `tests/paletteFiles.test.ts` covers optional external palette directories: missing/empty directories, deterministic loading, comment/trailing-comma policy, ignored entries, mixed/duplicate sources, malformed files, and filesystem errors.
 - `tests/petalFiles.test.ts` covers optional external petal directories: filename-derived names, missing/empty directories, deterministic loading, mixed/duplicate sources, validation, and filesystem errors.
 - `tests/ghostty.test.ts` covers the Ghostty line parser and content updates (comments, repeated keys, empty values, line endings).

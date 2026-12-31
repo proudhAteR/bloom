@@ -1,6 +1,6 @@
 import { JsonContent, type JsonObject, type JsonValue } from "../../models/Contents/JsonContent";
-import type { Petal, PetalFile } from "../../models/BloomConfig";
-import { isConfiguredPetal, isRecord } from "../../utils/validation";
+import type { Petal, PetalFile, ResolvedPetals } from "../../models/BloomConfig";
+import { assertSeedMap, isConfiguredPetal, isRecord } from "../../utils/validation";
 import { DefinitionRegistry } from "../Definitions/DefinitionRegistry";
 
 /**
@@ -42,6 +42,26 @@ export class PetalResolver {
      * ```
      */
     public resolve(): JsonContent {
+        return this.resolveWithOrigins().content;
+    }
+
+    /**
+     * Combines petals while retaining their declaration sites for seed diagnostics.
+     *
+     * Keep the original indices when skipping blank entries during apply. An
+     * external entry's origin is its source file, never its destination path.
+     *
+     * @returns The same clone as {@link resolve} and an aligned list of origins.
+     * @throws If either source is invalid or an external name conflicts.
+     *
+     * @example Locate a definition without adding metadata to the config.
+     * ```ts
+     * const { content, origins } = resolver.resolveWithOrigins();
+     * const first = content.read("petals[0]");
+     * const declaredAt = origins[0];
+     * ```
+     */
+    public resolveWithOrigins(): ResolvedPetals {
         const original = this.config.read();
         if (!isRecord(original)) {
             throw new TypeError("The Bloom config must be a JSON object.");
@@ -49,25 +69,27 @@ export class PetalResolver {
 
         const data = structuredClone(original);
         const combined = this.readInlinePetals(data);
+        const origins = combined.map((_, index) => `${this.configPath} ('petals[${index}]')`);
         const registry = new DefinitionRegistry<Petal>("petal name");
 
         // Keep every inline entry in order. External conflicts cite the first matching inline petal.
         for (const [index, petal] of combined.entries()) {
             if (!petal.name.trim() || registry.has(petal.name)) continue;
-            registry.register(petal.name, petal, `${this.configPath} ('petals[${index}]')`);
+            registry.register(petal.name, petal, origins[index]!);
         }
 
         for (const entry of this.externalPetals) {
             this.validateExternalPetal(entry);
             registry.register(entry.name, entry.petal, entry.path);
             combined.push(entry.petal);
+            origins.push(entry.path);
         }
 
         if (data.petals !== undefined || this.externalPetals.length > 0) {
             data.petals = structuredClone(combined) as unknown as JsonValue;
         }
 
-        return new JsonContent("effective-config", data, new ArrayBuffer(0));
+        return { content: new JsonContent("effective-config", data, new ArrayBuffer(0)), origins };
     }
 
     /**
@@ -81,6 +103,7 @@ export class PetalResolver {
         if (!entry.name.trim()) {
             throw new TypeError(`Invalid external petal from '${entry.path}': petal name must be nonblank.`);
         }
+        if (entry.petal?.seeds !== undefined) assertSeedMap(entry.petal.seeds, entry.path);
         if (!isConfiguredPetal(entry.petal as unknown as JsonValue)) {
             throw new TypeError(
                 `Invalid external petal '${entry.name}' from '${entry.path}': expected a valid petal definition.`,

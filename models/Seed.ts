@@ -7,6 +7,20 @@
 export type SeedMap = Readonly<Record<string, string>>;
 
 /**
+ * Identifies one mapping owner in the combined petal list.
+ *
+ * Two inline entries can share a name. The index selects the local registry
+ * while the literal name supplies `${petal.name}` inside a seed template.
+ */
+export interface PetalContext {
+    readonly name: string;
+    readonly index: number;
+}
+
+/** Config entries use array positions. Independently supplied sources can use a name. */
+export type SeedScope = number | string;
+
+/**
  * Groups lookup seeds declared together in one scope.
  *
  * The resolver records the origin for duplicate diagnostics. A petal can
@@ -19,6 +33,8 @@ export interface SeedSource {
     readonly origin: string;
     /** Name of the owning petal. Omit for definitions visible across petals. */
     readonly petal?: string;
+    /** Combined array position for config declarations, including repeated names. */
+    readonly petalIndex?: number;
 }
 
 /**
@@ -46,5 +62,5 @@ export interface SeedDefinition {
     /** Unescaped placeholder references in declaration order. */
     readonly references: readonly string[];
     /** Scope used to check for references to other seeds during registration. */
-    readonly petal?: string;
+    readonly scope?: SeedScope;
 }

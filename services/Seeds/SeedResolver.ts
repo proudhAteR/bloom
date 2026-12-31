@@ -1,11 +1,11 @@
 import { parsePath } from "dot-prop";
-import type { JsonContent, JsonValue } from "../models/Contents/JsonContent";
-import type { Definition } from "../models/Definition";
-import type { ComputedSource, SeedDefinition, SeedSource } from "../models/Seed";
-import type { ComputedSelection, SelectionResult } from "../models/Selection";
-import { isNonEmptyString, isRecord } from "../utils/validation";
-import { ConfigPathResolver } from "./ConfigPathResolver";
-import { DefinitionRegistry } from "./Definitions/DefinitionRegistry";
+import type { JsonContent, JsonValue } from "../../models/Contents/JsonContent";
+import type { Definition } from "../../models/Definition";
+import type { ComputedSource, PetalContext, SeedDefinition, SeedScope, SeedSource } from "../../models/Seed";
+import type { ComputedSelection, SelectionResult } from "../../models/Selection";
+import { isNonEmptyString, isRecord } from "../../utils/validation";
+import { ConfigPathResolver } from "../ConfigPathResolver";
+import { DefinitionRegistry } from "../Definitions/DefinitionRegistry";
 
 type Registry = DefinitionRegistry<SeedDefinition>;
 /**
@@ -18,9 +18,9 @@ type Select = (selection: ComputedSelection) => SelectionResult<JsonValue> | und
  * Resolves computed paths and named seeds for a single effective config.
  *
  * Construct the resolver with a separate in-memory clone, call {@link materialize}
- * once, then use {@link readPath} for queries and mappings. Computed values
- * become part of the clone. A seed expands only when a read uses its name,
- * so each petal can resolve the same seed against a different key.
+ * once, then use {@link readPath} for queries and {@link readMapping} for mappings.
+ * Computed values become part of the clone. A seed expands only when a read
+ * uses its name, so each petal can use a different key.
  *
  * @example Define a computed profile and a seed for each petal's settings.
  * ```ts
@@ -40,7 +40,7 @@ type Select = (selection: ComputedSelection) => SelectionResult<JsonValue> | und
 export class SeedResolver {
     private readonly paths: ConfigPathResolver;
     private readonly globals = this.createRegistry("seed");
-    private readonly locals = new Map<string, Registry>();
+    private readonly locals = new Map<SeedScope, Registry>();
     private readonly computed = this.createRegistry("computed path");
     private readonly unavailable = new Map<string, string>();
 
@@ -155,16 +155,52 @@ export class SeedResolver {
      * ```
      */
     public readPath(path: string, petalName?: string): JsonValue | undefined {
+        return this.lookup(path, petalName);
+    }
+
+    /**
+     * Resolves a required mapping source for one entry in the combined petal list.
+     *
+     * The index selects the local aliases and the name binds `${petal.name}`.
+     * Missing static children fail here so diagnostics retain the seed template
+     * and its declaration site. JSON `null` is a valid mapping value.
+     *
+     * @param path Source from the mapping's `from` field.
+     * @param context Name and original array index of the declaring petal.
+     * @returns The selected value before the caller copies it for editing.
+     * @throws If the path is absent, invalid or depends on an unavailable selection.
+     *
+     * @example Resolve the first entry's local font settings.
+     * ```ts
+     * const features = resolver.readMapping("features", { name: "zed", index: 0 });
+     * ```
+     */
+    public readMapping(path: string, context: PetalContext): JsonValue {
+        return this.lookup(path, context);
+    }
+
+    /** Shares expansion and diagnostics while requiring a value only for mapping reads. */
+    private lookup(path: string, context: PetalContext): JsonValue;
+    private lookup(path: string, context?: string): JsonValue | undefined;
+    private lookup(path: string, context?: string | PetalContext): JsonValue | undefined {
+        const mapping = typeof context === "object";
+        const petalName = mapping ? context.name : context;
+        const scope = mapping && this.locals.has(context.index) ? context.index : petalName;
         const name = this.leadingName(path);
-        const seed = name ? this.find(name, petalName) : undefined;
-        if (!seed || (!petalName?.trim() && seed.value.references.includes("petal.name"))) {
-            this.checkTemplate(path);
-            return this.paths.read(path);
-        }
+        let seed = name ? this.find(name, scope) : undefined;
+        if (!petalName?.trim() && seed?.value.references.includes("petal.name")) seed = undefined;
 
         try {
-            return this.readSeed(seed.value, path.slice(seed.name.length), petalName);
+            if (!seed) this.checkTemplate(path);
+            const value = seed
+                ? this.readSeed(seed.value, path.slice(seed.name.length), petalName)
+                : this.paths.read(path);
+            if (mapping && value === undefined) {
+                throw new TypeError(`Bloom config path '${path}' does not exist.`);
+            }
+            return value;
         } catch (error) {
+            if (!seed) throw error;
             const reason = error instanceof Error ? error.message : String(error);
             throw new TypeError(
                 `Seed '${seed.name}' from '${seed.origin}' using '${seed.value.template}': ${reason}`,
@@ -247,8 +283,8 @@ export class SeedResolver {
     }
 
     /** Looks in the current petal's registry first, then falls back to the global declaration. */
-    private find(name: string, petal?: string): Definition<SeedDefinition> | undefined {
-        const local = petal === undefined ? undefined : this.locals.get(petal)?.entry(name);
+    private find(name: string, scope?: SeedScope): Definition<SeedDefinition> | undefined {
+        const local = scope === undefined ? undefined : this.locals.get(scope)?.entry(name);
         return local ?? this.globals.entry(name);
     }
 
@@ -259,12 +295,12 @@ export class SeedResolver {
         );
     }
 
-    /** Returns the registry for one literal petal name, creating it on the first declaration. */
-    private localRegistry(petal: string): Registry {
-        let registry = this.locals.get(petal);
+    /** Returns the registry for one petal scope, creating it on the first declaration. */
+    private localRegistry(scope: SeedScope): Registry {
+        let registry = this.locals.get(scope);
         if (!registry) {
             registry = this.createRegistry("seed");
-            this.locals.set(petal, registry);
+            this.locals.set(scope, registry);
         }
         return registry;
     }
@@ -283,13 +319,14 @@ export class SeedResolver {
         const computed = "computed" in source;
         const definitions = computed ? source.computed : source.seeds;
         const petal = computed ? undefined : source.petal;
+        const scope = computed ? undefined : source.petalIndex ?? petal;
         const { origin } = source;
         if (!isRecord(definitions)) throw new TypeError(`Expected a definition map in '${origin}'.`);
         if (petal !== undefined && !isNonEmptyString(petal)) {
             throw new TypeError(`Expected a nonblank petal name in '${origin}'.`);
         }
 
-        const registry = computed ? this.computed : petal === undefined ? this.globals : this.localRegistry(petal);
+        const registry = computed ? this.computed : scope === undefined ? this.globals : this.localRegistry(scope);
         const kind = computed ? "computed path" : "seed";
         for (const [name, template] of Object.entries(definitions)) {
             let references: readonly string[];
@@ -302,12 +339,12 @@ export class SeedResolver {
                     throw new TypeError("Invalid or unsafe destination name.");
                 }
                 if (!isNonEmptyString(template)) throw new TypeError("Expected a nonblank source path.");
-                references = Object.freeze(this.paths.references(template));
+                references = Object.freeze(this.paths.validateTemplate(template));
             } catch (error) {
                 const reason = error instanceof Error ? error.message : String(error);
                 throw new TypeError(`Invalid ${kind} '${name}' in '${origin}': ${reason}`, { cause: error });
             }
-            registry.register(name, Object.freeze({ template, petal, references }), origin);
+            registry.register(name, Object.freeze({ template, scope, references }), origin);
         }
     }
 
@@ -321,9 +358,9 @@ export class SeedResolver {
      */
     private validateReferences(): void {
         for (const registry of [this.globals, this.computed, ...this.locals.values()]) {
-            for (const { name, origin, value: { template, petal } } of registry.entries()) {
+            for (const { name, origin, value: { template, scope } } of registry.entries()) {
                 const target = this.leadingName(template);
-                if (target && this.find(target, petal)) {
+                if (target && this.find(target, scope)) {
                     throw new TypeError(`Definition '${name}' in '${origin}' cannot reference seed '${target}'.`);
                 }
             }

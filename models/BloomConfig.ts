@@ -1,9 +1,13 @@
+import type { JsonContent } from "./Contents/JsonContent";
 import type { PaletteMap } from "./Palette";
+import type { SeedMap } from "./Seed";
 
 export interface BloomConfig {
     theme?: ThemeConfig;
     /** Inline palette definitions. External palettes combine at read time. */
     palettes?: PaletteMap;
+    /** Source aliases shared by all petals and context-free queries. */
+    seeds?: SeedMap;
     font: FontConfig;
     petals: Petal[];
 }
@@ -20,6 +24,8 @@ export interface Petal {
     path: string;
     /** Leave empty or omit to infer the editor from the path's extension. */
     format?: string;
+    /** Local source aliases take precedence over global user seeds in this entry. */
+    seeds?: SeedMap;
     mappings: PetalMapping[];
 }
 
@@ -27,7 +33,7 @@ export interface Petal {
  * Connects a value in Bloom's config to a setting in a petal's file.
  *
  * Bloom expands placeholders only in `from`. A leading `active_palette` segment
- * is a petal-scoped macro for `theme.active.<petal.name>`, so a Starship petal
+ * is a contextual seed for `theme.active.<petal.name>`, so a Starship petal
  * can read its palette entry with just `active_palette`. The destination editor
  * interprets `to` according to the petal's format and validates the selected
  * value.
@@ -60,6 +66,14 @@ export interface PetalFile {
     petal: Petal;
     /** Absolute path of the petal source file. */
     path: string;
+}
+
+/** Combined petals and their declaration sites, kept separate from the JSON data. */
+export interface ResolvedPetals {
+    /** Isolated document containing inline entries followed by external petals. */
+    readonly content: JsonContent;
+    /** One location per array entry, including blank starters and repeated names. */
+    readonly origins: readonly string[];
 }
 
 export type PetalFormat = "json" | "toml" | "ghostty" | "shell";

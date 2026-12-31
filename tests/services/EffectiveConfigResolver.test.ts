@@ -81,3 +81,66 @@ describe("EffectiveConfigResolver", () => {
         expect(source.read()).toEqual({ theme: { active: null } });
     });
 });
+
+describe("Config-defined seeds", () => {
+    test("isolates repeated names by position and keeps the global fallback for other petals", () => {
+        const source = config({
+            choices: { first: false, second: null, fallback: 0, zed: "editor" },
+            seeds: { choice: "choices.fallback", current: "choices.${petal.name}" },
+            petals: [
+                { name: "zed", seeds: { choice: "choices.first" } },
+                { name: "", path: "", mappings: [] },
+                { name: "zed", seeds: { choice: "choices.second", local: "choices.${petal.name}" } },
+                { name: "other" },
+            ],
+        });
+        const before = structuredClone(source.read());
+        const view = new EffectiveConfigResolver(source).resolve();
+        expect(view.readMapping("choice", { name: "zed", index: 0 })).toBe(false);
+        expect(view.readMapping("choice", { name: "zed", index: 2 })).toBeNull();
+        expect(view.readMapping("choice", { name: "other", index: 3 })).toBe(0);
+        expect(view.readMapping("local", { name: "zed", index: 2 })).toBe("editor");
+        expect(() => view.readMapping("local", { name: "zed", index: 0 })).toThrow("does not exist");
+        expect(view.readMapping("current", { name: "zed", index: 0 })).toBe("editor");
+        expect(view.read("choice")).toBe(0);
+        expect(view.read("current")).toBeUndefined();
+        expect(view.read("local")).toBeUndefined();
+        expect(view.read("petals")).toEqual(source.read("petals"));
+        expect(source.read()).toEqual(before);
+    });
+
+    test("reads computed values and defers invalid selections and missing selectors until use", () => {
+        const source = config({
+            theme: { palette: "night" }, palettes: { night: { "app.v2": "dark" } },
+            seeds: { colors: "theme.active.${petal.name}", unused: "fonts.${font.face}" },
+        });
+        const resolver = new EffectiveConfigResolver(source);
+        const petal = { name: "app.v2", index: 0 };
+        expect(resolver.resolve().readMapping("colors", petal)).toBe("dark");
+        source.set("theme.palette", "other");
+        const view = resolver.resolve();
+        expect(view.read("theme.palette")).toBe("other");
+        expect(() => view.read("unused")).toThrow("Missing reference 'font.face'");
+        expect(() => view.readMapping("colors", petal)).toThrow("Active palette 'other' is not defined");
+    });
+
+    test.each(["active_palette", "palettes", "bad-name", "__proto__", "constructor", "prototype"])(
+        "reports the declaration site for invalid or reserved seed %s", name => {
+            const seeds = { [name]: "data.value" };
+            const global = new EffectiveConfigResolver(config({ seeds }), "main.json");
+            const local = new EffectiveConfigResolver(config({ petals: [{ name: "zed", seeds }] }), "main.json");
+            expect(() => global.resolve()).toThrow(`Invalid seed '${name}' in 'main.json'`);
+            expect(() => local.resolve()).toThrow(`Invalid seed '${name}' in 'main.json ('petals[0]')'`);
+        },
+    );
+
+    test("reports the external declaration site when a local seed references a global seed", () => {
+        const resolver = new EffectiveConfigResolver(config({ seeds: { family: "font.face" } }));
+        const petal = {
+            name: "app", path: "settings.json", seeds: { label: "family.short" },
+            mappings: [{ from: "label", to: "editor" }],
+        };
+        expect(() => resolver.resolve([], [{ name: "app", path: "petals/app.json", petal }]))
+            .toThrow("Definition 'label' in 'petals/app.json' cannot reference seed 'family'");
+    });
+});

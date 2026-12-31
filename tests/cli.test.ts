@@ -1462,3 +1462,115 @@ palette = 'old' # active palette
         expect(result.stderr).toContain("exited with code 1");
     });
 });
+
+describe("Config-defined seeds", () => {
+    test("queries global sources and applies typed inline and external seeds after overrides", async () => {
+        const zed = join(home, "settings.json");
+        const ghostty = join(home, "config");
+        const external = join(dirname(configPath), "petals", "ghostty.json");
+        await mkdir(dirname(external));
+        const originalZed = '{\r\n  // Preserve this comment.\r\n  "other": 5\r\n}\r\n';
+        const originalGhostty = "# Keep me\nfont-family = Original\n";
+        await Bun.write(zed, originalZed);
+        await Bun.write(ghostty, originalGhostty);
+        const data = {
+            font: { face: "Old" },
+            fonts: {
+                Old: { zed: { features: { liga: false } } },
+                Lilex: { zed: { features: { liga: true, calt: true } }, ghostty: { features: "liga,calt" } },
+            },
+            seeds: { selected_font: "fonts.${font.face}", active_font: "fonts.${font.face}.${petal.name}" },
+            petals: [
+                { name: "", path: "", mappings: [], seeds: {} },
+                {
+                    name: "zed", path: zed, seeds: { features: "fonts.${font.face}.zed.features" },
+                    mappings: [{ from: "features", to: "buffer_font_features" }],
+                },
+            ],
+        };
+        const source = "// User definitions\n" + JSON.stringify(data, null, 2) + "\n";
+        const petal = JSON.stringify({
+            path: ghostty, format: "ghostty", seeds: { family: "font.face" },
+            mappings: [{ from: "family", to: "font-family" }, { from: "active_font.features", to: "font-feature" }],
+        });
+        await Bun.write(configPath, source);
+        await Bun.write(external, petal);
+        expect(JSON.parse((await runCli(["peek"])).stdout)).toEqual(data);
+        const query = await runCli(["peek", "-q", "selected_font.zed.features"]);
+        expect(JSON.parse(query.stdout)).toEqual({ liga: false });
+        const inactive = await runCli(["peek", "-q", "family", "-q", "features", "-q", "active_font"]);
+        expect(inactive.stdout.trim()).toBe("undefined\nundefined\nundefined");
+
+        const result = await runCli(["apply", "-f", "Lilex"]);
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(0);
+        const edited = await Bun.file(zed).text();
+        expect(edited).toContain("// Preserve this comment.");
+        expect(JSONC.parse(edited)).toEqual({ other: 5, buffer_font_features: { liga: true, calt: true } });
+        const terminal = await Bun.file(ghostty).text();
+        expect(terminal).toContain("# Keep me");
+        expect(terminal).toContain("font-family = Lilex");
+        expect(terminal).toContain("font-feature = liga,calt");
+        expect(await Bun.file(join(root, tempName, "zed", "previous.json")).text()).toBe(originalZed);
+        expect(await Bun.file(join(root, tempName, "ghostty", "previous.ghostty")).text()).toBe(originalGhostty);
+        expect(await Bun.file(configPath).text()).toBe(source.replace('"face": "Old"', '"face": "Lilex"'));
+        expect(await Bun.file(external).text()).toBe(petal);
+        await expectNoWorkingCopies();
+    });
+
+    test("keeps raw peek available when a seed declaration is invalid", async () => {
+        const data = { seeds: { invalid: "data..value" }, petals: [] };
+        await Bun.write(configPath, JSON.stringify(data));
+        expect(JSON.parse((await runCli(["peek"])).stdout)).toEqual(data);
+        const result = await runCli(["peek", "-q", "petals"]);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(`Invalid seed 'invalid' in '${configPath}'`);
+        expect(result.stdout).toBe("");
+        await expectNoWorkingCopies();
+    });
+
+    test("rejects unsafe keys in external seed maps with the original filename", async () => {
+        const file = join(dirname(configPath), "petals", "app.json");
+        await mkdir(dirname(file));
+        await Bun.write(configPath, '{"petals":[]}');
+        await Bun.write(file, JSON.stringify({
+            path: "~/settings.json", seeds: { ["__proto__"]: "font.face" },
+            mappings: [{ from: "font.face", to: "label" }],
+        }));
+        const result = await runCli(["peek", "-q", "petals"]);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(`Invalid seed '__proto__' in '${file}'`);
+        await expectNoWorkingCopies();
+    });
+
+    test("reports the final petal's missing seed child before staging or saving an override", async () => {
+        const first = join(home, "first.json");
+        const last = join(home, "last.json");
+        const external = join(dirname(configPath), "petals", "last.json");
+        const source = JSON.stringify({
+            font: { face: "Old" }, seeds: { family: "font.face" },
+            petals: [{ name: "first", path: first, mappings: [{ from: "family", to: "label" }] }],
+        });
+        await mkdir(dirname(external));
+        await Bun.write(external, JSON.stringify({
+            path: last, seeds: { profile: "font" }, mappings: [{ from: "profile.size", to: "size" }],
+        }));
+        const files = new Map([
+            [configPath, source], [first, '{"label":"first"}\r\n'], [last, '{"size":3}\n'],
+            [join(root, tempName, "first", "previous.json"), "first backup\n"],
+            [join(root, tempName, "last", "previous.json"), "last backup\r\n"],
+        ]);
+        for (const name of ["first", "last"]) {
+            await mkdir(join(root, tempName, name), { recursive: true, mode: 0o700 });
+        }
+        for (const [file, bytes] of files) await Bun.write(file, bytes);
+
+        const result = await runCli(["apply", "-f", "Lilex"]);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("Petal 'last', target 'size'");
+        expect(result.stderr).toContain(`Seed 'profile' from '${external}' using 'font'`);
+        expect(result.stderr).toContain("Bloom config path 'profile.size' does not exist.");
+        for (const [file, bytes] of files) expect(await Bun.file(file).text()).toBe(bytes);
+        await expectNoWorkingCopies();
+    });
+});

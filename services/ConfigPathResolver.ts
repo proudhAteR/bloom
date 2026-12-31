@@ -1,4 +1,4 @@
-import { escapePath } from "dot-prop";
+import { escapePath, parsePath } from "dot-prop";
 import type { JsonContent, JsonValue } from "../models/Contents/JsonContent";
 import type { ComputedSelection } from "../models/Selection";
 
@@ -114,6 +114,32 @@ export class ConfigPathResolver {
             references.push(key);
             return "";
         });
+        return references;
+    }
+
+    /**
+     * Validates a complete definition before any selector values are available.
+     *
+     * Substitute a numeric segment so both `items[${index}]` and `items.${key}`
+     * can be parsed. Each selector is itself a config path. Actual keys and
+     * array bounds are checked only when a read expands the template.
+     *
+     * @param template Complete source path from a seed or computed definition.
+     * @returns The references used to determine context and dependencies.
+     * @throws If a placeholder, selector path or static path is malformed or unsafe.
+     */
+    public validateTemplate(template: string): string[] {
+        const references: string[] = [];
+        const path = this.interpolate(template, key => {
+            references.push(key);
+            return "0";
+        });
+        for (const candidate of [path, ...references]) {
+            const segments = parsePath(candidate);
+            if (!segments.length || segments.includes("")) {
+                throw new TypeError(`Invalid or unsafe path in '${template}'.`);
+            }
+        }
         return references;
     }
 

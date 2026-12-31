@@ -4,11 +4,13 @@ import type { JsonContent } from "../models/Contents/JsonContent";
 import { EffectiveConfig } from "../models/EffectiveConfig";
 import type { PaletteFile } from "../models/Palette";
 import * as fh from "../utils/file";
+import { isRecord } from "../utils/validation";
 import { PaletteLoader } from "./Palettes/PaletteLoader";
 import { PaletteResolver } from "./Palettes/PaletteResolver";
 import { PetalLoader } from "./Petals/PetalLoader";
 import { PetalResolver } from "./Petals/PetalResolver";
-import { SeedResolver } from "./SeedResolver";
+import { SeedResolver } from "./Seeds/SeedResolver";
+import { SeedSourceResolver } from "./Seeds/SeedSourceResolver";
 
 /**
  * Builds a separate view of the current config for each command that needs lookups.
@@ -75,11 +77,11 @@ export class EffectiveConfigResolver {
      * ```
      */
     public resolve(palettes: readonly PaletteFile[] = [], petals: readonly PetalFile[] = []): EffectiveConfig {
-        const content = new PetalResolver(this.config, petals, this.configPath).resolve();
+        const { content, origins } = new PetalResolver(this.config, petals, this.configPath).resolveWithOrigins();
         const resolved = new PaletteResolver(content, palettes, this.configPath).resolve();
         content.set("palettes", resolved.palettes);
 
-        const seeds = this.createSeeds(content);
+        const seeds = this.createSeeds(content, origins);
         seeds.materialize(({ collection, selector }) => {
             if (collection === "palettes" && selector === "theme.palette") return resolved.selection;
             return undefined;
@@ -88,18 +90,25 @@ export class EffectiveConfigResolver {
     }
 
     /**
-     * Registers the built-in definitions on the isolated document. The static
-     * JSON import embeds them in standalone executables.
+     * Registers bundled and user definitions on the isolated document. The static
+     * JSON import embeds the defaults in standalone executables.
      *
      * @param content Effective document containing the combined petals and palettes.
+     * @param origins Declaration site for each combined petal, including blank entries.
      * @returns A resolver ready to materialize computed paths.
-     * @throws If a bundled seed or computed definition is invalid.
+     * @throws If a seed or computed definition is invalid or conflicts with another name.
      */
-    private createSeeds(content: JsonContent): SeedResolver {
+    private createSeeds(content: JsonContent, origins: readonly string[]): SeedResolver {
+        const data = content.read();
+        if (!isRecord(data))
+            throw new TypeError("The Bloom config must be a JSON object.");
+
+        const sources = new SeedSourceResolver(data,defaults.seeds).collect(this.configPath, origins);
         const origin = EffectiveConfigResolver.DEFAULTS_PATH;
+
         return new SeedResolver(
             content,
-            [{ origin, seeds: defaults.seeds }],
+            [{ origin, seeds: defaults.seeds }, ...sources],
             [{ origin, computed: defaults.computed }],
         );
     }

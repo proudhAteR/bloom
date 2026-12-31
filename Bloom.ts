@@ -3,11 +3,15 @@ import { peekPaths, type PeekOptions } from "./cli/options";
 import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
 import type { EffectiveConfig } from "./models/EffectiveConfig";
+import type { PetalContext } from "./models/Seed";
 import { JsonEditor } from "./services/Editors/JsonEditor";
 import { EffectiveConfigResolver } from "./services/EffectiveConfigResolver";
 import { PetalBatch, type ResolvedMapping } from "./services/Petals/PetalBatch";
 import * as fh from "./utils/file";
-import { isBlankPetal, isBloomConfig, isConfiguredPetal, isPetalList } from "./utils/validation";
+import { isBlankPetal, isBloomConfig, isPetalList } from "./utils/validation";
+
+/** Retains the local seed scope after skipping blank starter petals. */
+type IndexedPetal = { readonly petal: Petal; readonly index: number; };
 
 /**
  * Reads Bloom's JSON/JSONC config and applies mappings to JSON, Ghostty, and TOML petals.
@@ -185,16 +189,21 @@ export class Bloom {
         return data;
     }
 
-    /** Reads the combined inline and external petals from the effective view. */
-    private effectivePetals(config: EffectiveConfig): Petal[] {
+    /**
+     * Validates the combined list and preserves original indices for local seeds.
+     *
+     * @param config The view used to register all petal declarations.
+     * @returns Configured petals in apply order, excluding blank starter entries.
+     * @throws If a petal or one of its mappings is malformed.
+     */
+    private effectivePetals(config: EffectiveConfig): IndexedPetal[] {
         const petals = config.read("petals");
-        if (!isPetalList(petals)) {
+        if (!isPetalList(petals))
             throw new TypeError("The Bloom config must define valid petals and mappings.");
-        }
 
         return petals
-            .filter(petal => !isBlankPetal(petal) && isConfiguredPetal(petal as unknown as JsonValue))
-            .map(petal => petal as Petal);
+            .map((petal, index) => ({ petal, index }))
+            .filter(({ petal }) => !isBlankPetal(petal));
     }
 
     /**
@@ -203,19 +212,18 @@ export class Bloom {
      * Each mapping receives its own copy of the selected value. This keeps
      * edits to a nested destination from changing a preset used elsewhere.
      *
-     * @param petal The petal whose mappings should be resolved.
+     * @param entry The declaring petal and its original position in the combined list.
      * @param config The effective config for this command.
      * @returns Destination paths paired with their values in declaration order.
      * @throws A {@link TypeError} identifying the petal and destination if a
      * source path is missing or interpolation fails.
      */
-    private resolveMappings(petal: Petal, config: EffectiveConfig): ResolvedMapping[] {
+    private resolveMappings(entry: IndexedPetal, config: EffectiveConfig): ResolvedMapping[] {
+        const { petal, index } = entry;
+        const context: PetalContext = { name: petal.name, index };
         return petal.mappings.map(({ from, to }) => {
             try {
-                const value = config.read(from, petal.name);
-                if (value === undefined)
-                    throw new TypeError(`Bloom config path '${from}' does not exist.`);
-
+                const value = config.readMapping(from, context);
                 return { to, value: structuredClone(value) };
             } catch (error) {
                 const reason = error instanceof Error ? error.message : String(error);
@@ -226,7 +234,7 @@ export class Bloom {
 
     /**
      * Resolves all source paths before opening any application files, then
-     * prepares every edit before writting the first backup.
+     * prepares every edit before writing the first backup.
      *
      * @param petals The petals in configuration order. When several target the
      * same file, each sees the edits prepared by the previous ones.
@@ -234,8 +242,8 @@ export class Bloom {
      * @throws If any mapping fails to resolve or the batch cannot be staged,
      * committed, or cleaned up.
      */
-    private async batch(petals: Petal[], config: EffectiveConfig): Promise<void> {
-        const plan = petals.map(petal => ({ petal, mappings: this.resolveMappings(petal, config) }));
+    private async batch(petals: IndexedPetal[], config: EffectiveConfig): Promise<void> {
+        const plan = petals.map(entry => ({ petal: entry.petal, mappings: this.resolveMappings(entry, config) }));
         const batch = new PetalBatch();
 
         try {
