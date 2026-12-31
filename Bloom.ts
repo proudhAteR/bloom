@@ -1,11 +1,12 @@
-import { peekPaths, type PeekOptions } from "./cli/options";
+import type { PeekOptions } from "./cli/options";
 import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
 import type { EffectiveConfig } from "./models/EffectiveConfig";
 import type { PetalContext } from "./models/Seed";
 import { JsonEditor } from "./services/Editors/JsonEditor";
 import { EffectiveConfigResolver } from "./services/EffectiveConfigResolver";
-import { PeekFormatter, type PeekSelection } from "./services/Formatters/PeekFormatter";
+import { PeekFormatter } from "./services/Formatters/PeekFormatter";
+import { PeekResolver } from "./services/PeekResolver";
 import { PetalBatch, type ResolvedMapping } from "./services/Petals/PetalBatch";
 import * as fh from "./utils/file";
 import { isBlankPetal, isBloomConfig, isPetalList } from "./utils/validation";
@@ -90,7 +91,7 @@ export class Bloom {
      */
     public async peek(options: PeekOptions = {}): Promise<void> {
         try {
-            const values = await this.peekValues(options);
+            const values = await new PeekResolver(this._config, this.resolver, this.formatter).resolve(options);
             this.formatter.print(values);
         } finally {
             await this.clean();
@@ -189,52 +190,6 @@ export class Bloom {
             throw new TypeError("The Bloom config must define valid petals and mappings.");
 
         return data;
-    }
-
-    /**
-     * Resolves every requested value before handing the results to {@link PeekFormatter.print}.
-     *
-     * Bare `peek` bypasses external files and seed validation. All other
-     * selections share one effective view. With only `--petal`, return the
-     * combined list entry without evaluating its mappings or seeds. A seed
-     * listing appears first, followed by the values in {@link peekPaths} order.
-     *
-     * @param options Selections and petal name for the current invocation.
-     * @returns Values in display order, including `undefined` for static misses.
-     * @throws If the petal selection is invalid, a source cannot be loaded,
-     * or interpolation fails for any query.
-     */
-    private async peekValues(options: PeekOptions): Promise<PeekSelection[]> {
-        const paths = peekPaths(options);
-
-        if (Array.isArray(options.petal))
-            throw new TypeError("Pass --petal only once.");
-
-        const hasSelections = paths.length > 0 || options.seeds;
-        const singlePetal = options.petal !== undefined && !hasSelections;
-
-        if (options.omit?.length && !singlePetal && !options.flower)
-            throw new TypeError("Use --omit when displaying a petal with --petal or --flower.");
-
-        if (!hasSelections && options.petal === undefined)
-            return [this._config.read()];
-
-        const effective = await this.resolver.load();
-        const context = options.petal !== undefined
-            ? effective.ctx(options.petal)
-            : undefined;
-
-        if (singlePetal && context) {
-            const petal = effective.read(`petals[${context.index}]`);
-            return [this.formatter.petals(petal, options.omit)];
-        }
-
-        const values = paths.map(path => effective.read(path, context));
-        // Only the leading --flower selection is filtered. Explicit queries can read the same path.
-        if (options.flower && options.omit?.length)
-            values[0] = this.formatter.petals(values[0], options.omit);
-
-        return options.seeds ? [effective.listSeeds(context), ...values] : values;
     }
 
     /**
