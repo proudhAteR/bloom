@@ -338,6 +338,43 @@ describe("Bloom CLI", () => {
         expect(await Bun.file(join(root, tempName, "editor", "previous.json")).exists()).toBe(false);
     });
 
+    test.each<[string[], string]>([
+        [["-s", "wrong"], "finite"],
+        [["-s", "Infinity"], "finite"],
+        [["--size=-Infinity"], "finite"],
+        [["-s"], "Not enough arguments following: s"],
+    ])("rejects a nonfinite --size (%j) before writing any files", async (args, message) => {
+        const path = join(cwd, "editor.json");
+        const original = '{"font_size":13}\n';
+        const source = JSON.stringify({
+            font: { face: "Original", size: 13 },
+            petals: [{ name: "editor", path, mappings: [{ from: "font.size", to: "font_size" }] }],
+        });
+        await Bun.write(path, original);
+        await Bun.write(configPath, source);
+
+        const result = await runCli(["apply", ...args]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(message);
+        expect(await Bun.file(configPath).text()).toBe(source);
+        expect(await Bun.file(path).text()).toBe(original);
+        expect(await Bun.file(join(root, tempName, "editor", "previous.json")).exists()).toBe(false);
+    });
+
+    test("applies and saves a finite --size", async () => {
+        const path = join(cwd, "editor.json");
+        await Bun.write(path, '{"font_size":13}\n');
+        await Bun.write(configPath, JSON.stringify({
+            font: { face: "Original", size: 13 },
+            petals: [{ name: "editor", path, mappings: [{ from: "font.size", to: "font_size" }] }],
+        }));
+
+        const result = await runCli(["apply", "-s", "14.5"]);
+        expect(result.exitCode).toBe(0);
+        expect((await Bun.file(configPath).json()).font.size).toBe(14.5);
+        expect((await Bun.file(path).json()).font_size).toBe(14.5);
+    });
+
     test("one selector switches TOML and Ghostty palettes and peek previews the same path", async () => {
         const starship = join(cwd, "starship.toml");
         const ghostty = join(cwd, "ghostty.conf");

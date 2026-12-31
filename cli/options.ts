@@ -71,6 +71,7 @@ export const apply = {
     size: {
         alias: "s",
         type: "number",
+        requiresArg: true,
         configPath: "font.size",
         describe: "Apply and save a new font size",
     },
@@ -125,6 +126,11 @@ export function override(options: InferredOptionTypes<typeof apply>) {
         const value = options[name];
         if (Array.isArray(value)) {
             throw new Error(`Pass --${name} (-${apply[name].alias}) only once.`);
+        }
+        // Yargs parses a nonnumeric size as NaN, which JSON would save as null.
+        if (name === "size" && value !== undefined
+            && (typeof value !== "number" || !Number.isFinite(value))) {
+            throw new Error("Pass --size (-s) a finite number.");
         }
         return [apply[name].configPath, value];
     }));
