@@ -60,9 +60,9 @@ export class Bloom {
      * @param options Controls which values are printed.
      * @param options.paths Positional paths or seeds to resolve in order.
      * @param options.seeds List user-defined templates (`--seeds` or `-s`).
-     * @param options.petal Select a petal by name (`--petal`). Used alone,
+     * @param options.petal Select a petal by name (`--petal` or `-p`). Used alone,
      * this prints the full definition. Otherwise it sets the scope for queries and seed listings.
-     * @param options.petals Print the configured petals (`--petals` or `-p`).
+     * @param options.flower Print all configured petals (`--flower` or `-f`).
      * @param options.omit Top-level fields to hide in displayed petal definitions
      * (`--omit` or `-o`). Queries and seed listings keep their original values.
      * @param options.themes Print all defined palettes (`--themes` or `-t`).
@@ -79,7 +79,7 @@ export class Bloom {
      * @example List each petal without its mappings or seed templates.
      * ```ts
      * const bloom = await Bloom.create();
-     * await bloom.peek({ petals: true, omit: ["mappings", "seeds"] });
+     * await bloom.peek({ flower: true, omit: ["mappings", "seeds"] });
      * ```
      *
      * @example Preview Zed's palette and font features in one invocation.
@@ -213,8 +213,8 @@ export class Bloom {
         const hasSelections = paths.length > 0 || options.seeds;
         const singlePetal = options.petal !== undefined && !hasSelections;
 
-        if (options.omit?.length && !singlePetal && !options.petals)
-            throw new TypeError("Use --omit when displaying a petal with --petal or --petals.");
+        if (options.omit?.length && !singlePetal && !options.flower)
+            throw new TypeError("Use --omit when displaying a petal with --petal or --flower.");
 
         if (!hasSelections && options.petal === undefined)
             return [this._config.read()];
@@ -230,8 +230,8 @@ export class Bloom {
         }
 
         const values = paths.map(path => effective.read(path, context));
-        // Only the leading --petals selection is filtered. Explicit queries can read the same path.
-        if (options.petals && options.omit?.length)
+        // Only the leading --flower selection is filtered. Explicit queries can read the same path.
+        if (options.flower && options.omit?.length)
             values[0] = this.formatter.petals(values[0], options.omit);
 
         return options.seeds ? [effective.listSeeds(context), ...values] : values;

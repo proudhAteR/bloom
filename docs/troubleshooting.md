@@ -15,7 +15,7 @@ Run `command -v bloom`. If it prints nothing or points to an old copy, check the
 
 ### Apply succeeds but nothing changes
 
-Run `bloom peek -p` to find the petal’s destination path, then check the setting in that file.
+Run `bloom peek --flower` to find the petal’s destination path, then check the setting in that file.
 
 - **The file has the new value.** [Reload the app’s configuration](./how-apply-works.md#reloading-apps) or restart the app. For shell startup settings, open a new session.
 - **The file still has the old value.** Check that the petal points to the file the app uses and that its mappings read the settings you changed. Bloom skips the empty starter petal, so [link an existing file](./configuration.md#petals) if you haven’t already.

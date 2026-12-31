@@ -16,11 +16,11 @@ export const edit = {
 } as const satisfies Record<string, Options>;
 
 export const peek = {
-    petals: {
-        alias: "p",
+    flower: {
+        alias: "f",
         type: "boolean",
         configPath: "petals",
-        describe: "Print the configured petals and their mappings",
+        describe: "Print all configured petals",
     },
     themes: {
         alias: "t",
@@ -34,6 +34,7 @@ export const peek = {
         describe: "List user-defined seed templates",
     },
     petal: {
+        alias: "p",
         type: "string",
         requiresArg: true,
         describe: "Print a petal definition or select its scope for paths and seeds",
@@ -101,7 +102,7 @@ export const apply = {
  */
 export function peekPaths(options: PeekOptions): string[] {
     const paths: string[] = [];
-    if (options.petals) paths.push(peek.petals.configPath);
+    if (options.flower) paths.push(peek.flower.configPath);
     if (options.themes) paths.push(peek.themes.configPath);
 
     if (options.query !== undefined) {

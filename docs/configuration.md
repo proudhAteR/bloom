@@ -342,7 +342,7 @@ For example, `petals/ghostty.json` and `petals/zed.json` might be:
 }
 ```
 
-Each filename supplies the petal name: `ghostty.json` defines the petal `ghostty`, and its `active_palette` reads `theme.active.ghostty`. Bloom combines inline `petals` first, followed by files in `~/.config/bloom/petals/` sorted by filename, and applies them in that order. If two petals target the same app file, later petals start from the earlier petal’s staged edits. Run `bloom peek -p` to inspect the combined list. Inline and external petals can be mixed, but their names must remain unique across both sources.
+Each filename supplies the petal name: `ghostty.json` defines the petal `ghostty`, and its `active_palette` reads `theme.active.ghostty`. Bloom combines inline `petals` first, followed by files in `~/.config/bloom/petals/` sorted by filename, and applies them in that order. If two petals target the same app file, later petals start from the earlier petal’s staged edits. Run `bloom peek --flower` to inspect the combined list. Inline and external petals can be mixed, but their names must remain unique across both sources.
 
 Here’s a complete config for Ghostty. Change the path to match [your Ghostty config](https://ghostty.org/docs/config) and choose a font you have installed. If you already use Bloom, add just the petal to your existing `petals` array and set `font.face`.
 
@@ -380,7 +380,7 @@ Check the font and the list of files Bloom will update. With the example above, 
 
 ```sh
 bloom peek -q 'font.face'
-bloom peek -p
+bloom peek --flower
 ```
 
 For palette examples, `bloom peek -t` prints every combined palette definition. Check the values and paths look right, then update all linked apps. [Review the backup and failure behavior](./how-apply-works.md#failure-behavior) before you run this command.

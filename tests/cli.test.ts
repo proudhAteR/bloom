@@ -137,7 +137,7 @@ describe("Bloom CLI", () => {
 
         const custom = '{\n  // Preserve this comment.\n  "petals": []\n}\n';
         await Bun.write(configPath, custom);
-        expect((await runCli(["peek", "-p"])).exitCode).toBe(0);
+        expect((await runCli(["peek", "-f"])).exitCode).toBe(0);
         expect(await Bun.file(configPath).text()).toBe(custom);
     });
 
@@ -225,14 +225,14 @@ describe("Bloom CLI", () => {
 
     test("peek keeps repeated queries in order without falling back to the full config", async () => {
         await Bun.write(configPath, '{"enabled":false,"count":0,"petals":[]}');
-        const result = await runCli(["peek", "--no-petals", "-q", "enabled", "-q", "count"]);
+        const result = await runCli(["peek", "--no-flower", "-q", "enabled", "-q", "count"]);
 
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toBe("false\n0\n");
         expect(result.stderr).toBe("");
     });
 
-    test.each(["--petals", "-p"])("lists only petals with %s", async (flag) => {
+    test.each(["--flower", "-f"])("lists only petals with %s", async (flag) => {
         await Bun.write(
             configPath,
             '{"font":"CLI test font","petals":[{"name":"test-editor","path":"settings.json","mappings":[{"from":"font","to":"font"}]}]}',
@@ -267,7 +267,7 @@ describe("Bloom CLI", () => {
             configPath,
             '{"font":"CLI test font","petals":[{"name":"test-editor","path":"settings.json","mappings":[{"from":"font","to":"font"}]}]}',
         );
-        const result = await runCli(["peek", "--query", "font", "--petals"], { VISUAL: "false" });
+        const result = await runCli(["peek", "--query", "font", "--flower"], { VISUAL: "false" });
 
         expect(result.exitCode).toBe(0);
         const { petals } = await Bun.file(configPath).json();
@@ -277,7 +277,7 @@ describe("Bloom CLI", () => {
 
     test("peek reports unresolved interpolated queries before printing any selections", async () => {
         await Bun.write(configPath, '{"active":"unknown","presets":{},"petals":[]}');
-        const result = await runCli(["peek", "-p", "-q", "presets.${active}"]);
+        const result = await runCli(["peek", "-f", "-q", "presets.${active}"]);
         expect(result.exitCode).toBe(1);
         expect(result.stdout).toBe("");
         expect(result.stderr).toContain("presets.unknown");
@@ -701,7 +701,7 @@ palette = 'old' # active palette
             palettes: { catppuccin: { ghostty: "Catppuccin Mocha" } },
         }));
 
-        const preview = await runCli(["peek", "-p"]);
+        const preview = await runCli(["peek", "-f"]);
         expect(preview.exitCode).toBe(0);
         expect(JSON.parse(preview.stdout)).toEqual([{
             name: "ghostty",
@@ -1436,12 +1436,13 @@ palette = 'old' # active palette
     test("keeps command help separate from the main menu", async () => {
         const result = await runCli(["peek", "--help"]);
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("--petals");
+        expect(result.stdout).toContain("-f, --flower");
+        expect(result.stdout).not.toContain("--petals");
         expect(result.stdout).toContain("peek [paths..]");
         expect(result.stdout).toContain("--query");
         expect(result.stdout).toContain("deprecated");
         expect(result.stdout).toContain("--seeds");
-        expect(result.stdout).toContain("--petal ");
+        expect(result.stdout).toContain("-p, --petal ");
         expect(result.stdout).toContain("-o, --omit");
         expect(result.stdout).not.toContain("bloom edit");
         expect(await Bun.file(configPath).exists()).toBe(false);
@@ -1597,7 +1598,7 @@ describe("Peek paths and seed listings", () => {
 
     test("prints seed listings, collections, legacy queries and positional paths in that order", async () => {
         await Bun.write(configPath, '{"petals":[],"enabled":false,"count":0,"label":"name"}');
-        const result = await runCli(["peek", "label", "-q", "enabled", "-t", "--query", "count", "-p", "-s", "count"]);
+        const result = await runCli(["peek", "label", "-q", "enabled", "-t", "--query", "count", "-f", "-s", "count"]);
 
         expect(result.exitCode).toBe(0);
         const listing = JSON.stringify({ global: {}, petals: [] }, null, 2);
@@ -1606,7 +1607,17 @@ describe("Peek paths and seed listings", () => {
         await expectNoWorkingCopies();
     });
 
-    test("prints one complete inline or external petal without evaluating its mappings", async () => {
+    test("requires a name for -p and rejects the retired --petals flag", async () => {
+        for (const flag of ["-p", "--petals"]) {
+            const result = await runCli(["peek", flag]);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stdout.trim()).toBe("");
+            expect(result.stderr).toContain(flag === "-p" ? "Not enough arguments" : "Unknown argument");
+        }
+        expect(await Bun.file(configPath).exists()).toBe(false);
+    });
+
+    test.each(["--petal", "-p"])("prints one complete inline or external petal with %s", async flag => {
         const zed = {
             name: "zed", path: "~/.config/zed/settings.json", format: "json",
             seeds: { features: "fonts.${font.face}.zed.features" },
@@ -1624,10 +1635,10 @@ describe("Peek paths and seed listings", () => {
             petals: [{ name: "", path: "", mappings: [] }, zed],
         }));
 
-        const inline = await runCli(["peek", "--petal", "zed"]);
+        const inline = await runCli(["peek", flag, "zed"]);
         expect(inline.exitCode).toBe(0);
         expect(JSON.parse(inline.stdout)).toEqual(zed);
-        const file = await runCli(["peek", "--petal", "terminal.v2"]);
+        const file = await runCli(["peek", flag, "terminal.v2"]);
         expect(file.exitCode).toBe(0);
         expect(JSON.parse(file.stdout)).toEqual({ ...terminal, name: "terminal.v2" });
         await expectNoWorkingCopies();
@@ -1655,7 +1666,7 @@ describe("Peek paths and seed listings", () => {
         const all = await runCli(["peek", "--seeds"]);
         expect(all.exitCode).toBe(0);
         expect(JSON.parse(all.stdout)).toEqual({ global, petals: [zed, terminal] });
-        const filtered = await runCli(["peek", "--petal", "app.v2", "-s"]);
+        const filtered = await runCli(["peek", "-p", "app.v2", "-s"]);
         expect(JSON.parse(filtered.stdout)).toEqual({ global, petals: [terminal] });
         const inline = await runCli(["peek", "-s", "--petal", "zed"]);
         expect(JSON.parse(inline.stdout)).toEqual({ global, petals: [zed] });
@@ -1688,7 +1699,7 @@ describe("Peek paths and seed listings", () => {
 
         const global = await runCli(["peek", "family", "profile", "active_palette", "local"]);
         expect(global.stdout).toBe('"Lilex"\nundefined\nundefined\nundefined\n');
-        const editor = await runCli(["peek", "--petal", "zed", "family", "profile.features[0]", "active_palette", "local"]);
+        const editor = await runCli(["peek", "-p", "zed", "family", "profile.features[0]", "active_palette", "local"]);
         expect(editor.stdout).toBe('"JetBrains Mono"\ntrue\n"Editor"\nundefined\n');
         const terminal = await runCli(["peek", "-q", "local", "family", "profile.missing", "active_palette", "--petal", "app.v2"]);
         expect(terminal.stdout).toBe('"liga"\n"Lilex"\nundefined\n"Terminal"\n');
@@ -1755,7 +1766,7 @@ describe("Omitting petal fields", () => {
     });
 
     test("hides repeated fields on a single petal and ignores absent fields", async () => {
-        const inline = await runCli(["peek", "--petal", "zed", "--omit", "mappings", "-o", "seeds"]);
+        const inline = await runCli(["peek", "-p", "zed", "--omit", "mappings", "-o", "seeds"]);
         expect(inline.exitCode).toBe(0);
         expect(JSON.parse(inline.stdout)).toEqual({ name: zed.name, path: zed.path, format: zed.format });
         const file = await runCli(["peek", "-o", "seeds", "--petal", "ghostty", "-o", "path"]);
@@ -1767,7 +1778,7 @@ describe("Omitting petal fields", () => {
     });
 
     test("filters only the petal list when the command also lists seeds and queries the same data", async () => {
-        const result = await runCli(["peek", "--seeds", "--petals", "-o", "mappings", "--omit", "seeds", "petals", "font.face"]);
+        const result = await runCli(["peek", "--seeds", "--flower", "-o", "mappings", "--omit", "seeds", "petals", "font.face"]);
         const listing = { global: {}, petals: [{ name: "zed", seeds }] };
         const summary = [
             { name: "zed", path: zed.path, format: zed.format },
@@ -1796,7 +1807,7 @@ describe("Omitting petal fields", () => {
     });
 
     test("rejects a missing field argument", async () => {
-        const result = await runCli(["peek", "-p", "--omit"]);
+        const result = await runCli(["peek", "-f", "--omit"]);
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr).toContain("Not enough arguments following: omit");
         expect(result.stdout.trim()).toBe("");

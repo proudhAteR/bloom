@@ -37,7 +37,7 @@ A config can use both folders at once, with as many files as you need:
     └── zed.json
 ```
 
-Inline definitions and external files are combined; `bloom peek -t` prints all palettes and `bloom peek -p` prints all petals. Inline petals come first, followed by external petal files in filename order.
+Inline definitions and external files are combined; `bloom peek -t` prints all palettes and `bloom peek --flower` prints all petals. Inline petals come first, followed by external petal files in filename order.
 
 - The palette directory is optional. A missing or empty directory is valid, and Bloom never creates it just to read palettes.
 - Bloom reads only direct `.json` files, sorted by filename. Non-JSON files and subdirectories are ignored.
@@ -45,7 +45,7 @@ Inline definitions and external files are combined; `bloom peek -t` prints all p
 - Each file must contain one JSON object (the palette definition). Comments and trailing commas are accepted with the same policy as `config.json`.
 - Palette files are read-only to Bloom. Bloom never rewrites them and never copies their entries into `config.json`.
 - Duplicate names across inline and external sources are rejected with both locations. Malformed files, non-object values, and unreadable files or directories are reported by path.
-- `bloom peek` with no options prints the on-disk config without loading palette or petal files. Filtered `peek`, `peek -t`, `peek -p`, and `apply` load the optional directories and build the combined effective view in memory; `bloom edit` does not load them, so a broken palette or petal file cannot block editing the main config.
+- `bloom peek` with no options prints the on-disk config without loading palette or petal files. Filtered `peek`, `peek -t`, `peek --flower`, and `apply` load the optional directories and build the combined effective view in memory; `bloom edit` does not load them, so a broken palette or petal file cannot block editing the main config.
 
 ### Petal files
 

@@ -40,7 +40,7 @@ export class PeekFormatter {
     }
 
     /**
-     * Filters one petal definition or the ordered list selected by `--petals`.
+     * Filters one petal definition or the ordered list selected by `--flower`.
      *
      * Each field is a literal top-level key. Missing keys are ignored so the
      * same exclusions work across definitions with different optional fields.
