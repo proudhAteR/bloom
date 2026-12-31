@@ -45,7 +45,7 @@ With no arguments, `bloom peek` prints the parsed on-disk config without loading
 | --- | --- |
 | *(none)* | The entire on-disk config as JSON. |
 | `-p`, `--petals` | The combined `petals` array from `config.json` and `~/.config/bloom/petals/*.json`, including mappings. |
-| `--petal <name>` | Selects the petal scope for paths or `--seeds`. |
+| `--petal <name>` | A single petal definition. With paths or `--seeds`, selects the petal scope. |
 | `-s`, `--seeds` | User-defined templates grouped by global and petal scope. |
 | `-t`, `--themes` | The combined `palettes` object from inline definitions and external files. |
 | `-q <path>`, `--query <path>` | The value at a config path in the effective view. May be repeated. Supports dot paths, array indexes like `petals[0].name`, `${...}` placeholders, and `theme.active`/`palettes`. |
@@ -55,6 +55,7 @@ Examples:
 ```sh
 bloom peek
 bloom peek -p
+bloom peek --petal zed
 bloom peek -t
 bloom peek -q 'font.face'
 bloom peek -q 'font.face' -q 'font.size'

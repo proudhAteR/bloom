@@ -62,12 +62,19 @@ export class Bloom {
      * @param options Controls which values are printed.
      * @param options.paths Positional paths or seeds to resolve in order.
      * @param options.seeds List user-defined templates (`--seeds` or `-s`).
-     * @param options.petal Name to bind for queries and local seed listings.
+     * @param options.petal Select a petal by name (`--petal`). Used alone,
+     * this prints the full definition. Otherwise it sets the scope for queries and seed listings.
      * @param options.petals Print the configured petals (`--petals` or `-p`).
      * @param options.themes Print all defined palettes (`--themes` or `-t`).
      * @param options.query Legacy query supplied through `--query` or `-q`.
      * @throws If the selection, petal context or configuration is invalid,
      * a path fails to resolve, or the temporary clone cannot be removed.
+     *
+     * @example Print the complete definition as in `bloom peek --petal zed`.
+     * ```ts
+     * const bloom = await Bloom.create();
+     * await bloom.peek({ petal: "zed" });
+     * ```
      *
      * @example Preview Zed's palette and font features in one invocation.
      * ```ts
@@ -182,7 +189,8 @@ export class Bloom {
      * Resolves every requested value before handing the results to {@link print}.
      *
      * Bare `peek` bypasses external files and seed validation. All other
-     * selections share one effective view and optional petal context. A seed
+     * selections share one effective view. With only `--petal`, return the
+     * combined list entry without evaluating its mappings or seeds. A seed
      * listing appears first, followed by the values in {@link peekPaths} order.
      *
      * @param options Selections and petal name for the current invocation.
@@ -196,16 +204,17 @@ export class Bloom {
         if (Array.isArray(options.petal))
             throw new TypeError("Pass --petal only once.");
 
-        if (options.petal !== undefined && !options.seeds && !paths.length)
-            throw new TypeError("Supply a query or --seeds when using --petal.");
-
-        if (!paths.length && !options.seeds)
+        const hasSelections = paths.length > 0 || options.seeds;
+        if (!hasSelections && options.petal === undefined)
             return [this._config.read()];
 
         const effective = await this.resolver.load();
         const context = options.petal !== undefined
             ? effective.ctx(options.petal)
             : undefined;
+
+        if (!hasSelections && context)
+            return [effective.read(`petals[${context.index}]`)];
 
         const values = paths.map(path => effective.read(path, context));
         return options.seeds ? [effective.listSeeds(context), ...values] : values;

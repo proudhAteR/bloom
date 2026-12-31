@@ -1605,6 +1605,33 @@ describe("Peek paths and seed listings", () => {
         await expectNoWorkingCopies();
     });
 
+    test("prints one complete inline or external petal without evaluating its mappings", async () => {
+        const zed = {
+            name: "zed", path: "~/.config/zed/settings.json", format: "json",
+            seeds: { features: "fonts.${font.face}.zed.features" },
+            mappings: [{ from: "features", to: "buffer_font_features" }],
+        };
+        const terminal = {
+            path: "~/.config/ghostty/config", format: "ghostty",
+            mappings: [{ from: "active_palette", to: "theme" }],
+        };
+        const external = join(dirname(configPath), "petals", "terminal.v2.json");
+        await mkdir(dirname(external));
+        await Bun.write(external, JSON.stringify(terminal));
+        await Bun.write(configPath, JSON.stringify({
+            seeds: { family: "font.face" },
+            petals: [{ name: "", path: "", mappings: [] }, zed],
+        }));
+
+        const inline = await runCli(["peek", "--petal", "zed"]);
+        expect(inline.exitCode).toBe(0);
+        expect(JSON.parse(inline.stdout)).toEqual(zed);
+        const file = await runCli(["peek", "--petal", "terminal.v2"]);
+        expect(file.exitCode).toBe(0);
+        expect(JSON.parse(file.stdout)).toEqual({ ...terminal, name: "terminal.v2" });
+        await expectNoWorkingCopies();
+    });
+
     test("lists unexpanded user templates across inline and external scopes without opening destinations", async () => {
         const global = { family: "font.face", active_font: "fonts.${font.face}.${petal.name}" };
         const zed = { name: "zed", seeds: { family: "font.editor" } };
@@ -1671,7 +1698,8 @@ describe("Peek paths and seed listings", () => {
         [["--petal", "missing", "font"], "Unknown petal 'missing'"],
         [["--petal", "zed", "font"], "Petal 'zed' is ambiguous"],
         [["--seeds", "--petal", "zed"], "Petal 'zed' is ambiguous"],
-        [["--petal", "zed"], "Supply a query or --seeds"],
+        [["--petal", "zed"], "Petal 'zed' is ambiguous"],
+        [["--petal", "missing"], "Unknown petal 'missing'"],
         [["--petal", "zed", "--petal", "other", "font"], "Pass --petal only once"],
         [["--petal", "  ", "font"], "petal name must be nonblank"],
     ])("rejects invalid context %j without printing a partial result", async (args, reason) => {

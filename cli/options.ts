@@ -36,7 +36,7 @@ export const peek = {
     petal: {
         type: "string",
         requiresArg: true,
-        describe: "Resolve paths or list seeds for a specific petal",
+        describe: "Print a petal definition or select its scope for paths and seeds",
     },
     query: {
         alias: "q",
