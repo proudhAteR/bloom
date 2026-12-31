@@ -60,6 +60,29 @@ async function expectNoWorkingCopies() {
     expect(files.filter(file => file.endsWith(".tmp"))).toEqual([]);
 }
 
+/**
+ * Captures file bytes before an apply, including comments and line endings.
+ *
+ * @param paths Existing destinations, definitions, backups or saved selections.
+ * @returns Independent byte snapshots indexed by the original file paths.
+ */
+async function captureFiles(paths: string[]): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
+    const snapshots = new Map<string, Uint8Array<ArrayBuffer>>();
+    for (const path of paths) snapshots.set(path, await Bun.file(path).bytes());
+    return snapshots;
+}
+
+/**
+ * Checks each file against its pre-apply bytes and identifies any changed path.
+ *
+ * @param snapshots Files captured before running the command.
+ */
+async function expectUnchangedFiles(snapshots: ReadonlyMap<string, Uint8Array<ArrayBuffer>>): Promise<void> {
+    for (const [path, original] of snapshots) {
+        expect(await Bun.file(path).bytes(), path).toEqual(original);
+    }
+}
+
 describe("Bloom CLI", () => {
     test("--version prints the package version without creating a config", async () => {
         const result = await runCli(["--version"]);
@@ -1811,5 +1834,145 @@ describe("Omitting petal fields", () => {
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr).toContain("Not enough arguments following: omit");
         expect(result.stdout.trim()).toBe("");
+    });
+});
+
+describe("Seed workflows across config files", () => {
+    const overrides = ["-t", "kanagawa", "-v", "italic", "-f", "JetBrains Mono", "-s", "16"];
+
+    /**
+     * Writes a JSONC config, an inline editor and a file-based terminal petal.
+     * The two applications share a family and read different palette shapes.
+     * The default font and palette differ from every command-line override.
+     *
+     * @param only Optional petal to configure by itself. Omit to use both sources.
+     * @returns Paths for checking source isolation, output and recovery snapshots.
+     */
+    async function setupSeedWorkflow(only?: "zed" | "ghostty") {
+        const zed = join(home, "settings.json");
+        const ghostty = join(home, "config");
+        const zedBackup = join(root, tempName, "zed", "previous.json");
+        const ghosttyBackup = join(root, tempName, "ghostty", "previous.ghostty");
+        const externalPetal = join(dirname(configPath), "petals", "ghostty.json");
+        const palette = join(dirname(configPath), "palettes", "kanagawa.json");
+        await mkdir(dirname(externalPetal));
+        await mkdir(dirname(palette));
+
+        const data = {
+            theme: { palette: "catppuccin", variant: "regular" },
+            font: { face: "Lilex", size: 14 },
+            fonts: {
+                Lilex: { zed: { features: { liga: true } } },
+                "JetBrains Mono": { zed: { features: { liga: false, calt: true } } },
+            },
+            seeds: {
+                family: "font.face",
+                active_font: "fonts.${font.face}.${petal.name}",
+                selected_theme: "theme.active.${petal.name}",
+                unused: "profiles.${missing}",
+            },
+            petals: [{
+                name: "zed", path: "~/settings.json",
+                seeds: { editor_theme: "theme.active.zed.${theme.variant}" },
+                mappings: [
+                    { from: "editor_theme", to: "theme" },
+                    { from: "family", to: "buffer_font_family" },
+                    { from: "active_font.features", to: "buffer_font_features" },
+                ],
+            }],
+        };
+        const terminal = {
+            path: "~/config", format: "ghostty",
+            seeds: { size: "font.size" },
+            mappings: [
+                { from: "selected_theme", to: "theme" },
+                { from: "family", to: "font-family" },
+                { from: "size", to: "font-size" },
+            ],
+        };
+        const config = only === "ghostty" ? { ...data, petals: undefined } : data;
+        const source = "// Saved choices\r\n" + JSON.stringify(config, null, 2)
+            .replace('"seeds": {', '"seeds": { // Keep these templates')
+            .replaceAll("\n", "\r\n") + "\r\n";
+        await Bun.write(configPath, source);
+        if (only !== "zed") await Bun.write(externalPetal, "// Terminal settings\n" + JSON.stringify(terminal, null, 4));
+        await Bun.write(join(dirname(palette), "catppuccin.json"), JSON.stringify({
+            zed: { regular: "Catppuccin Mocha" }, ghostty: "Catppuccin Mocha",
+        }));
+        await Bun.write(palette, JSON.stringify({
+            zed: { regular: "Kanagawa Dragon", italic: "Kanagawa Dragon Italic" }, ghostty: "Kanagawa Dragon",
+        }));
+        await Bun.write(zed, '{\r\n  // Keep editor settings\r\n  "tab_size": 2\r\n}\r\n');
+        await Bun.write(ghostty, "# Keep terminal settings\nwindow-padding-x = 8\nfont-size = 12\n");
+
+        return { zed, ghostty, zedBackup, ghosttyBackup, externalPetal, palette, source };
+    }
+
+    test("applies all overrides before resolving computed values and user templates", async () => {
+        const { zed, ghostty, zedBackup, ghosttyBackup, externalPetal, palette, source } = await setupSeedWorkflow();
+        const definitions = await captureFiles([externalPetal, palette, join(dirname(palette), "catppuccin.json")]);
+        const originals = await captureFiles([zed, ghostty]);
+        const preview = await runCli(["peek", "-p", "zed", "editor_theme", "active_font.features.liga"]);
+        expect(preview.stdout).toBe('"Catppuccin Mocha"\ntrue\n');
+
+        const result = await runCli(["apply", ...overrides]);
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(0);
+        const editor = await Bun.file(zed).text();
+        expect(editor).toContain("// Keep editor settings");
+        expect(JSONC.parse(editor)).toEqual({
+            tab_size: 2, theme: "Kanagawa Dragon Italic", buffer_font_family: "JetBrains Mono",
+            buffer_font_features: { liga: false, calt: true },
+        });
+        const terminal = await Bun.file(ghostty).text();
+        expect(terminal).toContain("# Keep terminal settings\nwindow-padding-x = 8\n");
+        expect(terminal).toContain("theme = Kanagawa Dragon\n");
+        expect(terminal).toContain("font-family = JetBrains Mono\n");
+        expect(terminal).toContain("font-size = 16\n");
+
+        const expected = source.replace('"palette": "catppuccin"', '"palette": "kanagawa"')
+            .replace('"variant": "regular"', '"variant": "italic"')
+            .replace('"face": "Lilex"', '"face": "JetBrains Mono"')
+            .replace('"size": 14', '"size": 16');
+        expect(await Bun.file(configPath).text()).toBe(expected);
+        expect(await Bun.file(zedBackup).bytes()).toEqual(originals.get(zed)!);
+        expect(await Bun.file(ghosttyBackup).bytes()).toEqual(originals.get(ghostty)!);
+        await expectUnchangedFiles(definitions);
+        const after = await runCli(["peek", "-p", "zed", "editor_theme", "active_font.features.liga"]);
+        expect(after.stdout).toBe('"Kanagawa Dragon Italic"\nfalse\n');
+        await expectNoWorkingCopies();
+    });
+
+    test("keeps an inline family override local during apply and after saving a shared selection", async () => {
+        const { zed, ghostty, source } = await setupSeedWorkflow();
+        const local = source.replace('"editor_theme":', '"family": "font.editor", "editor_theme":')
+            .replace('"face": "Lilex"', '"face": "Lilex", "editor": "Editor Mono"');
+        await Bun.write(configPath, local);
+
+        const result = await runCli(["apply", "-f", "JetBrains Mono"]);
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(0);
+        expect(JSONC.parse(await Bun.file(zed).text())).toMatchObject({ buffer_font_family: "Editor Mono" });
+        expect(await Bun.file(ghostty).text()).toContain("font-family = JetBrains Mono");
+        expect(await Bun.file(configPath).text()).toBe(local.replace('"face": "Lilex"', '"face": "JetBrains Mono"'));
+        expect((await runCli(["peek", "family"])).stdout.trim()).toBe('"JetBrains Mono"');
+        expect((await runCli(["peek", "-p", "zed", "family"])).stdout.trim()).toBe('"Editor Mono"');
+        await expectNoWorkingCopies();
+    });
+
+    test.each(["zed", "ghostty"])("applies a single %s petal with no dependency on its sibling", async name => {
+        const { zed, ghostty } = await setupSeedWorkflow(name);
+        const editorOnly = name === "zed";
+        const untouched = await captureFiles([configPath, editorOnly ? ghostty : zed]);
+        const result = await runCli(["apply"]);
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(0);
+        if (editorOnly) {
+            expect(JSONC.parse(await Bun.file(zed).text())).toMatchObject({ buffer_font_features: { liga: true } });
+        } else {
+            expect(await Bun.file(ghostty).text()).toContain("font-family = Lilex");
+        }
+        await expectUnchangedFiles(untouched);
+        await expectNoWorkingCopies();
     });
 });
