@@ -35,16 +35,18 @@ VISUAL="code --wait" bloom edit
 
 ## bloom peek
 
-**Usage** `bloom peek [-p] [-t] [-q <path>]...`
+**Usage** `bloom peek [paths...] [-p] [--petal <name>] [-s] [-t] [-q <path>]...`
 
 Prints the entire config or selected values. If the config is missing, Bloom creates it from the starter template. It leaves existing config and app files alone. A successful query checks the source value only. It doesn’t validate the destination or preview changes to a file.
 
-With no flags, `bloom peek` prints the parsed on-disk config without loading external palette or petal files or adding the computed `theme.active` value. Any selected option builds one effective view for the command: inline `palettes` are combined with `~/.config/bloom/palettes/*.json`, inline `petals` are combined with `~/.config/bloom/petals/*.json` (filename stems supply petal names), and `theme.active` is computed in memory for the selected entry `palettes.${theme.palette}`. Mapping-only petal macros such as `active_palette` need a petal context, so `peek -q` uses the full `theme.active.<app>` path.
+With no arguments, `bloom peek` prints the parsed on-disk config without loading external palette or petal files or adding the computed `theme.active` value. Any selected option builds one effective view for the command: inline `palettes` are combined with `~/.config/bloom/palettes/*.json`, inline `petals` are combined with `~/.config/bloom/petals/*.json` (filename stems supply petal names), and `theme.active` is computed in memory for the selected entry `palettes.${theme.palette}`. Use `bloom peek --petal zed active_palette` to preview a contextual seed for a specific petal.
 
 | Option | What it prints |
 | --- | --- |
 | *(none)* | The entire on-disk config as JSON. |
 | `-p`, `--petals` | The combined `petals` array from `config.json` and `~/.config/bloom/petals/*.json`, including mappings. |
+| `--petal <name>` | Selects the petal scope for paths or `--seeds`. |
+| `-s`, `--seeds` | User-defined templates grouped by global and petal scope. |
 | `-t`, `--themes` | The combined `palettes` object from inline definitions and external files. |
 | `-q <path>`, `--query <path>` | The value at a config path in the effective view. May be repeated. Supports dot paths, array indexes like `petals[0].name`, `${...}` placeholders, and `theme.active`/`palettes`. |
 
@@ -64,7 +66,7 @@ For palette queries, variants, and moving palettes to files, see [Dynamic paths]
 ### Output rules
 
 - Each selected value is serialized separately with `JSON.stringify(value, null, 2)`. Passing several flags or repeated `-q` options prints several JSON documents one after another.
-- Selections follow the option declaration order `petals`, `themes`, `query`, regardless of the order you typed the flags. Repeated queries keep the order you gave them. For example, `bloom peek --query font --petals` prints the petals first, then the font value.
+- Bloom prints the seed listing first, followed by `--petals`, `--themes`, legacy queries and positional paths. Repeated queries keep their order. For example, `bloom peek font --petals` prints all petals first, then the font value.
 - With a static `--query`, a missing path prints `undefined` rather than failing. With placeholders, a missing reference or invalid path is an error. Palette or petal resolution errors such as a missing active palette, duplicate name, or malformed external file fail the command and print no partial results.
 - All queries are resolved before the first result is printed. If one query fails, nothing is printed.
 - When stdout supports color, JSON output is highlighted with ANSI colors. Color is disabled when `NO_COLOR` is set to a non-empty value or `TERM=dumb`, and is not emitted to redirected output unless color is forced.

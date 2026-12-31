@@ -1,5 +1,9 @@
 import type { InferredOptionTypes, Options } from "yargs";
-export type PeekOptions = Partial<InferredOptionTypes<typeof peek>>;
+
+/** Named selections and optional positional paths supplied to `bloom peek`. */
+export type PeekOptions = Partial<InferredOptionTypes<typeof peek>> & {
+    paths?: string[];
+};
 
 export const aliases = { help: "h" };
 
@@ -22,11 +26,23 @@ export const peek = {
         alias: "t",
         type: "boolean",
         configPath: "palettes",
-        describe: "Print all defined palettes"
+        describe: "Print all defined palettes",
+    },
+    seeds: {
+        alias: "s",
+        type: "boolean",
+        describe: "List user-defined seed templates",
+    },
+    petal: {
+        type: "string",
+        requiresArg: true,
+        describe: "Resolve paths or list seeds for a specific petal",
     },
     query: {
         alias: "q",
         type: "string",
+        requiresArg: true,
+        deprecated: "Pass paths directly to bloom peek",
         describe: "Print a config value by path, including ${...} references",
     },
 } as const satisfies Record<string, Options & { configPath?: string }>;
@@ -60,26 +76,33 @@ export const apply = {
 } as const satisfies Record<string, Options & { configPath: string }>;
 
 /**
- * Collects the config paths requested by `bloom peek` in option declaration order.
+ * Collects source paths in display order for `bloom peek`.
  *
- * An enabled flag reads the `configPath` declared on its option. Options
- * without a `configPath`, such as `--query`, supply a path themselves, including
- * any placeholders that Bloom will resolve when it reads the config. Reading
- * only declared option names prevents aliases from duplicating output.
+ * The collection flags keep their original order, followed by legacy queries
+ * and then positional paths. Each group preserves repeats. Bloom handles
+ * `--seeds` and `--petal` separately because neither supplies a source path.
  *
- * @param options Parsed selections, with repeated queries grouped by yargs.
- * @returns The selected paths, or an empty array to request the full config.
+ * @param options Parsed options, with repeated queries grouped by yargs.
+ * @returns Paths to resolve against a single effective configuration.
+ *
+ * @example Request the palette list followed by two individual values.
+ * ```ts
+ * peekPaths({ themes: true, paths: ["font.face", "font.size"] });
+ * // ["palettes", "font.face", "font.size"]
+ * ```
  */
 export function peekPaths(options: PeekOptions): string[] {
-    const names = Object.keys(peek) as (keyof PeekOptions)[];
-    return names
-        .flatMap(name => {
-            const selected = options[name];
-            if (selected === undefined || selected === false) return [];
-            const configPath = "configPath" in peek[name] ? peek[name].configPath : undefined;
-            return configPath !== undefined ? [configPath] : selected;
-        })
-        .filter((path): path is string => typeof path === "string");
+    const paths: string[] = [];
+    if (options.petals) paths.push(peek.petals.configPath);
+    if (options.themes) paths.push(peek.themes.configPath);
+
+    if (options.query !== undefined) {
+        const queries = Array.isArray(options.query) ? options.query : [options.query];
+        paths.push(...queries);
+    }
+
+    paths.push(...options.paths ?? []);
+    return paths;
 }
 
 /** Yargs groups repeated flags into arrays, but each apply override is a scalar. */

@@ -144,3 +144,54 @@ describe("Config-defined seeds", () => {
             .toThrow("Definition 'label' in 'petals/app.json' cannot reference seed 'family'");
     });
 });
+
+describe("Effective config previews", () => {
+    test("lists repeated inline names independently and refuses to guess which entry to preview", () => {
+        const global = { family: "font.face" };
+        const first = { name: "zed", seeds: { family: "font.editor" } };
+        const second = { name: "zed", seeds: { family: "font.terminal" } };
+        const source = config({ seeds: global, petals: [first, second] });
+        const view = new EffectiveConfigResolver(source).resolve();
+
+        expect(view.listSeeds()).toEqual({ global, petals: [first, second] });
+        expect(() => view.ctx("zed")).toThrow("Petal 'zed' is ambiguous");
+        expect(() => view.ctx("Zed")).toThrow("Unknown petal 'Zed'");
+    });
+
+    test("returns independent template maps and previews a local override without affecting global queries", () => {
+        const global = { family: "font.face" };
+        const app = { name: "app[0]", seeds: { family: "font.editor" } };
+        const source = config({
+            font: { face: "Mono", editor: "Lilex" }, seeds: global, petals: [{ name: "" }, app],
+        });
+        const view = new EffectiveConfigResolver(source).resolve();
+        const context = view.ctx("app[0]");
+        expect(context).toEqual({ name: "app[0]", index: 1 });
+        const listing = view.listSeeds(context);
+        Object.assign(listing.global, { family: "changed" });
+        Object.assign(listing.petals[0]!.seeds, { family: "changed" });
+
+        expect(view.listSeeds(context)).toEqual({ global, petals: [app] });
+        expect(view.read("family", context)).toBe("Lilex");
+        expect(view.read("family")).toBe("Mono");
+        expect(view.read("family", context)).toBe(view.readMapping("family", context));
+    });
+
+    test("allows a petal with no local seeds to bind a contextual global template", () => {
+        const global = { profile: "apps.${petal.name}" };
+        const view = new EffectiveConfigResolver(config({
+            seeds: global, apps: { zed: 0 }, petals: [{ name: "zed" }],
+        })).resolve();
+
+        const context = view.ctx("zed");
+        expect(view.listSeeds(context)).toEqual({ global, petals: [] });
+        expect(view.read("profile", context)).toBe(0);
+        expect(view.read("profile")).toBeUndefined();
+    });
+
+    test("excludes bundled seeds even when there are no user declarations or petals", () => {
+        const view = new EffectiveConfigResolver(config({})).resolve();
+        expect(view.listSeeds()).toEqual({ global: {}, petals: [] });
+        expect(() => view.ctx("zed")).toThrow("Unknown petal 'zed'");
+    });
+});

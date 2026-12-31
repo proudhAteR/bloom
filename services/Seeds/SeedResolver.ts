@@ -1,7 +1,7 @@
 import { parsePath } from "dot-prop";
 import type { JsonContent, JsonValue } from "../../models/Contents/JsonContent";
 import type { Definition } from "../../models/Definition";
-import type { ComputedSource, PetalContext, SeedDefinition, SeedScope, SeedSource } from "../../models/Seed";
+import type { ComputedSource, PetalContext, SeedDefinition, SeedReadContext, SeedScope, SeedSource } from "../../models/Seed";
 import type { ComputedSelection, SelectionResult } from "../../models/Selection";
 import { isNonEmptyString, isRecord } from "../../utils/validation";
 import { ConfigPathResolver } from "../ConfigPathResolver";
@@ -143,7 +143,8 @@ export class SeedResolver {
      * matches, so a seed named `font` cannot capture `font_size`.
      *
      * @param path Static or interpolated query or mapping source.
-     * @param petalName Current petal for this read only. Omit for global queries.
+     * @param context Petal name for contextual templates or the combined petal
+     * entry for local overrides. Omit for a context-free query.
      * @returns The selected JSON value, or `undefined` for a missing static
      * path or an absent petal entry in a contextual lookup.
      * @throws If interpolation fails or a read depends on an unavailable
@@ -154,8 +155,8 @@ export class SeedResolver {
      * const theme = resolver.readPath("active_palette.${theme.variant}", "zed");
      * ```
      */
-    public readPath(path: string, petalName?: string): JsonValue | undefined {
-        return this.lookup(path, petalName);
+    public readPath(path: string, context?: SeedReadContext): JsonValue | undefined {
+        return this.lookup(path, context, false);
     }
 
     /**
@@ -176,16 +177,28 @@ export class SeedResolver {
      * ```
      */
     public readMapping(path: string, context: PetalContext): JsonValue {
-        return this.lookup(path, context);
+        return this.lookup(path, context, true);
     }
 
-    /** Shares expansion and diagnostics while requiring a value only for mapping reads. */
-    private lookup(path: string, context: PetalContext): JsonValue;
-    private lookup(path: string, context?: string): JsonValue | undefined;
-    private lookup(path: string, context?: string | PetalContext): JsonValue | undefined {
-        const mapping = typeof context === "object";
-        const petalName = mapping ? context.name : context;
-        const scope = mapping && this.locals.has(context.index) ? context.index : petalName;
+    /**
+     * Expands the leading seed in the selected scope for both queries and mappings.
+     *
+     * A query can preview the same local value as a mapping. Only a required
+     * mapping turns a missing static child into an error inside the seed's
+     * diagnostic context. Failed interpolations always raise an error.
+     *
+     * @param path Original source path, including any suffix.
+     * @param context Optional petal binding for this read alone.
+     * @param required Whether a missing value would prevent a destination edit.
+     * @returns The selected JSON value or `undefined` for an optional static miss.
+     * @throws If expansion fails or a required value is missing.
+     */
+    private lookup(path: string, context: PetalContext, required: true): JsonValue;
+    private lookup(path: string, context: SeedReadContext | undefined, required: false): JsonValue | undefined;
+    private lookup(path: string, context: SeedReadContext | undefined, required: boolean): JsonValue | undefined {
+        const indexed = typeof context === "object";
+        const petalName = indexed ? context.name : context;
+        const scope = indexed && this.locals.has(context.index) ? context.index : petalName;
         const name = this.leadingName(path);
         let seed = name ? this.find(name, scope) : undefined;
         if (!petalName?.trim() && seed?.value.references.includes("petal.name")) seed = undefined;
@@ -195,7 +208,7 @@ export class SeedResolver {
             const value = seed
                 ? this.readSeed(seed.value, path.slice(seed.name.length), petalName)
                 : this.paths.read(path);
-            if (mapping && value === undefined) {
+            if (required && value === undefined) {
                 throw new TypeError(`Bloom config path '${path}' does not exist.`);
             }
             return value;

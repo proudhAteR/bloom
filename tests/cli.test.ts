@@ -1422,7 +1422,9 @@ palette = 'old' # active palette
         for (const command of ["edit", "peek", "apply"]) {
             expect(result.stdout).toContain(`bloom ${command}`);
         }
-        expect(result.stdout).toContain("bloom peek -q font.face");
+        expect(result.stdout).toContain("bloom peek font.face");
+        expect(result.stdout).toContain("bloom peek --seeds");
+        expect(result.stdout).toContain("bloom peek --petal zed active_palette");
         expect(result.stdout).not.toContain("\x1b[");
         expect(result.stdout).not.toContain("█");
         expect(await runCli(["--help"])).toEqual(result);
@@ -1435,7 +1437,11 @@ palette = 'old' # active palette
         const result = await runCli(["peek", "--help"]);
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain("--petals");
+        expect(result.stdout).toContain("peek [paths..]");
         expect(result.stdout).toContain("--query");
+        expect(result.stdout).toContain("deprecated");
+        expect(result.stdout).toContain("--seeds");
+        expect(result.stdout).toContain("--petal ");
         expect(result.stdout).not.toContain("bloom edit");
         expect(await Bun.file(configPath).exists()).toBe(false);
     });
@@ -1571,6 +1577,137 @@ describe("Config-defined seeds", () => {
         expect(result.stderr).toContain(`Seed 'profile' from '${external}' using 'font'`);
         expect(result.stderr).toContain("Bloom config path 'profile.size' does not exist.");
         for (const [file, bytes] of files) expect(await Bun.file(file).text()).toBe(bytes);
+        await expectNoWorkingCopies();
+    });
+});
+
+describe("Peek paths and seed listings", () => {
+    test("reads positional paths in order, preserving literal keys, indexes and repeated values", async () => {
+        await Bun.write(configPath, JSON.stringify({
+            font: { face: "Lilex" }, fonts: { Lilex: ["Mono", "Sans"] }, "001": false, missing: null,
+        }));
+        const result = await runCli(["peek", "font.face", "fonts.${font.face}[1]", "001", "missing", "font.face"]);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe('"Lilex"\n"Sans"\nfalse\nnull\n"Lilex"\n');
+        expect(result.stderr).toBe("");
+        await expectNoWorkingCopies();
+    });
+
+    test("prints seed listings, collections, legacy queries and positional paths in that order", async () => {
+        await Bun.write(configPath, '{"petals":[],"enabled":false,"count":0,"label":"name"}');
+        const result = await runCli(["peek", "label", "-q", "enabled", "-t", "--query", "count", "-p", "-s", "count"]);
+
+        expect(result.exitCode).toBe(0);
+        const listing = JSON.stringify({ global: {}, petals: [] }, null, 2);
+        expect(result.stdout).toBe(listing + '\n[]\n{}\nfalse\n0\n"name"\n0\n');
+        expect(result.stderr).toBe("");
+        await expectNoWorkingCopies();
+    });
+
+    test("lists unexpanded user templates across inline and external scopes without opening destinations", async () => {
+        const global = { family: "font.face", active_font: "fonts.${font.face}.${petal.name}" };
+        const zed = { name: "zed", seeds: { family: "font.editor" } };
+        const terminal = { name: "app.v2", seeds: { features: "fonts.${font.face}.${petal.name}.features" } };
+        const mappings = [{ from: "family", to: "label" }];
+        const source = JSON.stringify({
+            seeds: global,
+            petals: [
+                { name: "", path: "", mappings: [] },
+                { ...zed, path: "~/zed.json", mappings },
+                { name: "other", path: "~/other.json", mappings },
+            ],
+        });
+        const file = join(dirname(configPath), "petals", "app.v2.json");
+        const external = JSON.stringify({ seeds: terminal.seeds, path: "~/terminal.json", mappings });
+        await mkdir(dirname(file));
+        await Bun.write(file, external);
+        await Bun.write(configPath, source);
+
+        const all = await runCli(["peek", "--seeds"]);
+        expect(all.exitCode).toBe(0);
+        expect(JSON.parse(all.stdout)).toEqual({ global, petals: [zed, terminal] });
+        const filtered = await runCli(["peek", "--petal", "app.v2", "-s"]);
+        expect(JSON.parse(filtered.stdout)).toEqual({ global, petals: [terminal] });
+        const inline = await runCli(["peek", "-s", "--petal", "zed"]);
+        expect(JSON.parse(inline.stdout)).toEqual({ global, petals: [zed] });
+        const other = await runCli(["peek", "--seeds", "--petal", "other"]);
+        expect(JSON.parse(other.stdout)).toEqual({ global, petals: [] });
+        expect(await Bun.file(configPath).text()).toBe(source);
+        expect(await Bun.file(file).text()).toBe(external);
+        expect(await Bun.file(join(home, "zed.json")).exists()).toBe(false);
+        await expectNoWorkingCopies();
+    });
+
+    test("previews overrides, contextual and bundled seeds using the original combined petal index", async () => {
+        const mappings = [{ from: "family", to: "label" }];
+        await Bun.write(configPath, JSON.stringify({
+            theme: { palette: "night" },
+            palettes: { night: { zed: "Editor", "app.v2": "Terminal" } },
+            font: { face: "Lilex", editor: "JetBrains Mono" },
+            apps: { zed: { features: [true] }, "app.v2": { features: ["liga"] } },
+            seeds: { family: "font.face", profile: "apps.${petal.name}" },
+            petals: [
+                { name: "", path: "", mappings: [] },
+                { name: "zed", path: "~/zed.json", seeds: { family: "font.editor" }, mappings },
+            ],
+        }));
+        const external = join(dirname(configPath), "petals", "app.v2.json");
+        await mkdir(dirname(external));
+        await Bun.write(external, JSON.stringify({
+            path: "~/app.json", seeds: { local: "apps.${petal.name}.features[0]" }, mappings,
+        }));
+
+        const global = await runCli(["peek", "family", "profile", "active_palette", "local"]);
+        expect(global.stdout).toBe('"Lilex"\nundefined\nundefined\nundefined\n');
+        const editor = await runCli(["peek", "--petal", "zed", "family", "profile.features[0]", "active_palette", "local"]);
+        expect(editor.stdout).toBe('"JetBrains Mono"\ntrue\n"Editor"\nundefined\n');
+        const terminal = await runCli(["peek", "-q", "local", "family", "profile.missing", "active_palette", "--petal", "app.v2"]);
+        expect(terminal.stdout).toBe('"liga"\n"Lilex"\nundefined\n"Terminal"\n');
+        await expectNoWorkingCopies();
+    });
+
+    test.each<[string[], string]>([
+        [["--petal", "missing", "font"], "Unknown petal 'missing'"],
+        [["--petal", "zed", "font"], "Petal 'zed' is ambiguous"],
+        [["--seeds", "--petal", "zed"], "Petal 'zed' is ambiguous"],
+        [["--petal", "zed"], "Supply a query or --seeds"],
+        [["--petal", "zed", "--petal", "other", "font"], "Pass --petal only once"],
+        [["--petal", "  ", "font"], "petal name must be nonblank"],
+    ])("rejects invalid context %j without printing a partial result", async (args, reason) => {
+        await Bun.write(configPath, '{"font":1,"petals":[{"name":"zed"},{"name":"zed"}]}');
+        const result = await runCli(["peek", ...args]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain(reason);
+        await expectNoWorkingCopies();
+    });
+
+    test("withholds the listing and earlier values when the final contextual query fails", async () => {
+        await Bun.write(configPath, JSON.stringify({
+            font: { face: "Lilex" }, petals: [{ name: "zed", seeds: { bad: "fonts.${missing}" } }],
+        }));
+        const result = await runCli(["peek", "--seeds", "--petal", "zed", "font.face", "bad"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("Seed 'bad'");
+        expect(result.stderr).toContain("Missing reference 'missing'");
+        await expectNoWorkingCopies();
+    });
+
+    test("bare peek ignores invalid external definitions even when listing seeds would fail", async () => {
+        const file = join(dirname(configPath), "petals", "bad.json");
+        await mkdir(dirname(file));
+        await Bun.write(file, "{");
+        const data = { seeds: { family: "font.face" }, petals: [] };
+        await Bun.write(configPath, JSON.stringify(data));
+        const raw = await runCli(["peek"]);
+        expect(raw.exitCode).toBe(0);
+        expect(JSON.parse(raw.stdout)).toEqual(data);
+        const listing = await runCli(["peek", "--seeds"]);
+        expect(listing.exitCode).toBe(1);
+        expect(listing.stderr).toContain(file);
+        expect(listing.stdout).toBe("");
         await expectNoWorkingCopies();
     });
 });

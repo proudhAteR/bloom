@@ -252,3 +252,22 @@ describe("Required seed reads", () => {
         expect(seeds.readMapping("first", { name: "zed", index: 0 })).toBe("${literal}");
     });
 });
+
+describe("Contextual seed previews", () => {
+    test("uses the same indexed scope for optional queries and required mappings", () => {
+        const context = { name: "app.v2", index: 0 };
+        const seeds = new SeedResolver(config({
+            apps: { "app.v2": { value: null } }, fallback: { other: true },
+        }), [
+            { origin: "main", seeds: { profile: "fallback" } },
+            { origin: "external", petal: context.name, petalIndex: 0, seeds: { profile: "apps.${petal.name}" } },
+        ]);
+
+        expect(seeds.readPath("profile.value", context)).toBeNull();
+        expect(seeds.readMapping("profile.value", context)).toBeNull();
+        expect(seeds.readPath("profile.other", context)).toBeUndefined();
+        expect(() => seeds.readMapping("profile.other", context)).toThrow("Seed 'profile' from 'external'");
+        expect(() => seeds.readPath("profile.${unset}", context)).toThrow("Missing reference 'unset'");
+        expect(seeds.readPath("profile.other")).toBe(true);
+    });
+});

@@ -84,7 +84,7 @@ Every real command creates a `Bloom` instance with `Bloom.create()`:
 ### `bloom peek`
 
 - `cli/options.ts` defines each peek option with an optional `configPath`; `--themes`/`-t` now points at `palettes`.
-- `peekPaths()` walks the options in declaration order (`petals`, `themes`, `query`), expanding boolean flags to their config paths and keeping repeated query values in order.
+- `peekPaths()` maps `--petals` (`-p`) to `petals` and `--themes` (`-t`) to `palettes`, then appends legacy queries and positional paths. `--petal` selects one named petal.
 - With no selections, `Bloom.peek()` prints the parsed on-disk config without loading palette or petal files.
 - With any selection, `Bloom.peek()` builds the effective view once, reads each path with `EffectiveConfig.read()`, serializes each result with `JSON.stringify(value, null, 2)`, and optionally colorizes it with `json-colorizer`. Missing active palettes get an explicit diagnostic from the effective view.
 - A query such as `bloom peek -q 'selected_font.zed.features'` can use a global seed. Local seeds and definitions that need `${petal.name}` are inactive without a petal.

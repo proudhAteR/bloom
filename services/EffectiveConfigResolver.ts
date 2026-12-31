@@ -3,6 +3,7 @@ import type { PetalFile } from "../models/BloomConfig";
 import type { JsonContent } from "../models/Contents/JsonContent";
 import { EffectiveConfig } from "../models/EffectiveConfig";
 import type { PaletteFile } from "../models/Palette";
+import type { SeedSource } from "../models/Seed";
 import * as fh from "../utils/file";
 import { isRecord } from "../utils/validation";
 import { PaletteLoader } from "./Palettes/PaletteLoader";
@@ -81,12 +82,17 @@ export class EffectiveConfigResolver {
         const resolved = new PaletteResolver(content, palettes, this.configPath).resolve();
         content.set("palettes", resolved.palettes);
 
-        const seeds = this.createSeeds(content, origins);
+        const data = content.read();
+        if (!isRecord(data))
+            throw new TypeError("The Bloom config must be a JSON object.");
+
+        const sources = new SeedSourceResolver(data, defaults.seeds).collect(this.configPath, origins);
+        const seeds = this.createSeeds(content, sources);
         seeds.materialize(({ collection, selector }) => {
             if (collection === "palettes" && selector === "theme.palette") return resolved.selection;
             return undefined;
         });
-        return new EffectiveConfig(seeds);
+        return new EffectiveConfig(seeds, sources);
     }
 
     /**
@@ -94,16 +100,11 @@ export class EffectiveConfigResolver {
      * JSON import embeds the defaults in standalone executables.
      *
      * @param content Effective document containing the combined petals and palettes.
-     * @param origins Declaration site for each combined petal, including blank entries.
+     * @param sources User declarations retained separately for seed listings.
      * @returns A resolver ready to materialize computed paths.
      * @throws If a seed or computed definition is invalid or conflicts with another name.
      */
-    private createSeeds(content: JsonContent, origins: readonly string[]): SeedResolver {
-        const data = content.read();
-        if (!isRecord(data))
-            throw new TypeError("The Bloom config must be a JSON object.");
-
-        const sources = new SeedSourceResolver(data,defaults.seeds).collect(this.configPath, origins);
+    private createSeeds(content: JsonContent, sources: readonly SeedSource[]): SeedResolver {
         const origin = EffectiveConfigResolver.DEFAULTS_PATH;
 
         return new SeedResolver(

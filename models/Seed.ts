@@ -7,7 +7,7 @@
 export type SeedMap = Readonly<Record<string, string>>;
 
 /**
- * Identifies one mapping owner in the combined petal list.
+ * Identifies one petal for a query or mapping in the combined petal list.
  *
  * Two inline entries can share a name. The index selects the local registry
  * while the literal name supplies `${petal.name}` inside a seed template.
@@ -15,6 +15,25 @@ export type SeedMap = Readonly<Record<string, string>>;
 export interface PetalContext {
     readonly name: string;
     readonly index: number;
+}
+
+/** A name binds contextual templates. An indexed context also selects a config entry's local seeds. */
+export type SeedReadContext = string | PetalContext;
+
+/**
+ * User-defined templates returned by `bloom peek --seeds`.
+ *
+ * Keeping global and local declarations separate reveals both sides of a
+ * local override. An ordered array preserves repeated inline petal names.
+ */
+export interface SeedListing {
+    /** Templates from the main configuration, excluding bundled definitions. */
+    readonly global: SeedMap;
+    /** Only petals with at least one local declaration, in configuration order. */
+    readonly petals: readonly {
+        readonly name: string;
+        readonly seeds: SeedMap;
+    }[];
 }
 
 /** Config entries use array positions. Independently supplied sources can use a name. */

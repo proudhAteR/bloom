@@ -3,7 +3,7 @@ import { peekPaths, type PeekOptions } from "./cli/options";
 import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
 import type { EffectiveConfig } from "./models/EffectiveConfig";
-import type { PetalContext } from "./models/Seed";
+import type { PetalContext, SeedListing } from "./models/Seed";
 import { JsonEditor } from "./services/Editors/JsonEditor";
 import { EffectiveConfigResolver } from "./services/EffectiveConfigResolver";
 import { PetalBatch, type ResolvedMapping } from "./services/Petals/PetalBatch";
@@ -12,6 +12,9 @@ import { isBlankPetal, isBloomConfig, isPetalList } from "./utils/validation";
 
 /** Retains the local seed scope after skipping blank starter petals. */
 type IndexedPetal = { readonly petal: Petal; readonly index: number; };
+
+/** A config value, seed listing or missing static path returned by peek. */
+type PeekSelection = JsonValue | SeedListing | undefined;
 
 /**
  * Reads Bloom's JSON/JSONC config and applies mappings to JSON, Ghostty, and TOML petals.
@@ -51,45 +54,31 @@ export class Bloom {
     /**
      * Prints the selections requested by `bloom peek` without opening an editor.
      *
-     * With no options, prints the on-disk config as parsed. Selections follow
-     * option declaration order, with repeated queries in the order given. Each
-     * value is formatted separately as JSON, with color when the terminal
-     * supports it. Selected paths resolve against the effective view, which
-     * includes inline and external palettes and petals plus the computed
-     * `theme.active`.
-     * A missing static path prints `undefined`.
-     * Bloom resolves all queries before printing the first result.
+     * With no selections, prints the on-disk config as parsed. Selected paths
+     * use the combined config with external declarations and computed values.
+     * All lookups finish before the first result is printed. The temporary
+     * config clone is cleaned up even if a later lookup fails.
      *
-     * @param options Controls which configuration values are printed.
+     * @param options Controls which values are printed.
+     * @param options.paths Positional paths or seeds to resolve in order.
+     * @param options.seeds List user-defined templates (`--seeds` or `-s`).
+     * @param options.petal Name to bind for queries and local seed listings.
      * @param options.petals Print the configured petals (`--petals` or `-p`).
      * @param options.themes Print all defined palettes (`--themes` or `-t`).
-     * @param options.query A static or interpolated source path (`--query` or `-q`).
-     * @throws If a path is invalid, interpolation fails, palette resolution
-     * fails, or the temporary config clone cannot be removed.
+     * @param options.query Legacy query supplied through `--query` or `-q`.
+     * @throws If the selection, petal context or configuration is invalid,
+     * a path fails to resolve, or the temporary clone cannot be removed.
      *
-     * @example Print the first petal's name, as in `bloom peek -q 'petals[0].name'`.
+     * @example Preview Zed's palette and font features in one invocation.
      * ```ts
      * const bloom = await Bloom.create();
-     * await bloom.peek({ query: "petals[0].name" });
+     * await bloom.peek({ petal: "zed", paths: ["active_palette", "features"] });
      * ```
      */
-    public async peek(options: PeekOptions = {}) {
+    public async peek(options: PeekOptions = {}): Promise<void> {
         try {
-            const paths = peekPaths(options);
-            const effective = paths.length ? await this.resolver.load() : undefined;
-            const outputs = effective
-                ? paths.map(path => effective.read(path))
-                : [this._config.read()];
-
-            const highlight = Bun.enableANSIColors
-                && !process.env.NO_COLOR
-                && process.env.TERM !== "dumb";
-
-            for (const value of outputs) {
-                const serialized = JSON.stringify(value, null, 2);
-                console.log(serialized === undefined ? serialized
-                    : highlight ? colorize(serialized) : serialized);
-            }
+            const values = await this.peekValues(options);
+            this.print(values);
         } finally {
             await this.clean();
         }
@@ -187,6 +176,59 @@ export class Bloom {
             throw new TypeError("The Bloom config must define valid petals and mappings.");
 
         return data;
+    }
+
+    /**
+     * Resolves every requested value before handing the results to {@link print}.
+     *
+     * Bare `peek` bypasses external files and seed validation. All other
+     * selections share one effective view and optional petal context. A seed
+     * listing appears first, followed by the values in {@link peekPaths} order.
+     *
+     * @param options Selections and petal name for the current invocation.
+     * @returns Values in display order, including `undefined` for static misses.
+     * @throws If the petal selection is invalid, a source cannot be loaded,
+     * or interpolation fails for any query.
+     */
+    private async peekValues(options: PeekOptions): Promise<PeekSelection[]> {
+        const paths = peekPaths(options);
+
+        if (Array.isArray(options.petal))
+            throw new TypeError("Pass --petal only once.");
+
+        if (options.petal !== undefined && !options.seeds && !paths.length)
+            throw new TypeError("Supply a query or --seeds when using --petal.");
+
+        if (!paths.length && !options.seeds)
+            return [this._config.read()];
+
+        const effective = await this.resolver.load();
+        const context = options.petal !== undefined
+            ? effective.ctx(options.petal)
+            : undefined;
+
+        const values = paths.map(path => effective.read(path, context));
+        return options.seeds ? [effective.listSeeds(context), ...values] : values;
+    }
+
+    /**
+     * Prints each selected value separately as indented JSON.
+     *
+     * Missing static paths print `undefined`. Highlighting respects the terminal
+     * capabilities and the `NO_COLOR` and `TERM` environment variables.
+     *
+     * @param values Resolved results in the order they should appear.
+     */
+    private print(values: readonly PeekSelection[]): void {
+        const highlight = Bun.enableANSIColors
+            && !process.env.NO_COLOR
+            && process.env.TERM !== "dumb";
+
+        for (const value of values) {
+            const serialized = JSON.stringify(value, null, 2);
+            console.log(serialized === undefined ? serialized
+                : highlight ? colorize(serialized) : serialized);
+        }
     }
 
     /**
