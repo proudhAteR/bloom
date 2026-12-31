@@ -55,7 +55,7 @@ Check that the inline `petals` array (when present) and each external petal file
 - at least one mapping, each with non-blank `from` and `to` values
 - `format` omitted, empty, or a non-blank string.
 
-If you copied the starter petal to make a new one, fill in all of its required fields. For an external file in `~/.config/bloom/petals/<name>.json`, the filename supplies `name`, so the file must still have a nonblank `path` and at least one mapping. See [Configuration](./configuration.md#blank-petals-and-validation).
+A starter petal with a nonempty `seeds` map counts as configured. Fill in its required fields or remove the declarations from that entry. For an external file in `~/.config/bloom/petals/<name>.json`, the filename supplies `name`, so the file must still have a nonblank `path` and at least one mapping. See [Configuration](./configuration.md#blank-petals-and-validation).
 
 ### `Duplicate petal name '<name>' is defined in both ...`
 
@@ -92,11 +92,46 @@ The destination file in `path` does not exist or cannot be read. Bloom edits exi
 
 If you are looking for the pre-apply contents of a file, check `<system temp>/bloom-<uid>/<petal-name>/previous.<extension>`. The folder comes from the petal’s name. Use the configured file’s extension or, for extensionless files, its format. See [How apply works](./how-apply-works.md#backups) and [Files and environment](./files-and-environment.md).
 
+## Seed problems
+
+### A seed prints `undefined` or an unexpected value
+
+Start with the name of the petal that owns the mapping. For the [shared font example](./configuration.md#share-a-font-across-applications), compare the template with the value Zed receives.
+
+```sh
+bloom peek -p zed
+bloom peek -p zed --seeds
+bloom peek -p zed features
+bloom peek selected_font.zed.features
+```
+
+The first command shows the complete definition. The second lists global and local templates separately. If both scopes define the same name, the local template wins for that petal. The last two commands should print the same features object.
+
+Without `--petal`, a local seed or a global template using `${petal.name}` is inactive. A missing static child prints `undefined` during a query and fails during `apply`. If you see a seed error, read the template and its source location, then check each selector with a direct query such as `bloom peek font.face`.
+
+### `Unknown petal 'zed'.` or `Petal 'zed' is ambiguous.`
+
+Run `bloom peek --flower -o mappings` to see the combined list. Match the exact inline name or external filename stem, including dots and case. Multiple inline definitions can use the same name during `apply`, but `--petal` needs one match. Inspect an individual entry with `bloom peek 'petals[0]'` or give the entries distinct names.
+
+### `Invalid seed` or `Expected 'seeds' ... to be an object.`
+
+Check the file and inline index named in the error. Each `seeds` object maps [simple names](./configuration.md#scope-and-naming-rules) to nonblank path strings. Rename a seed that conflicts with a root field or bundled name. For example, use `family` for `font.face` so the `font` root remains accessible.
+
+Bloom checks names and path syntax before it can list definitions. If `--seeds` fails, inspect the parsed main config with bare `bloom peek` or open the external file named in the error.
+
+### `Definition 'features' ... cannot reference seed 'active_font'.`
+
+A source path can expand one leading seed. Use `active_font.features` directly as a mapping source, or define `features` with the full path `fonts.${font.face}.${petal.name}.features`. Wrapping a seed name in `${...}` would look for a config field with that name.
+
+### `Use --omit when displaying a petal with --petal or --flower.`
+
+Use `bloom peek -p zed -o mappings` for one petal or `bloom peek -f -o mappings` for every petal. A path or `--seeds` changes what `--petal` selects. Omission only applies to displayed petal definitions.
+
 ## Palette problems
 
-### `The Bloom config defines 'theme.active' ...`
+### `Computed path 'theme.active' from 'config/default-seeds.json' is already defined.`
 
-Remove the saved `theme.active` field from `config.json`. It is a computed alias for the selected entry in top-level `palettes` (`palettes.${theme.palette}`), built in memory from `theme.palette` and the combined palette definitions. It is never persisted. Keeping it in the file is rejected so it cannot shadow the computed value.
+Remove the saved `theme.active` field from `config.json`, even if its value is `null`. Keep `theme.palette` as your selection. Bloom computes `theme.active` from the combined palettes each time it builds the effective view.
 
 ### `Duplicate palette name '<name>' is defined in both ...`
 
@@ -112,7 +147,7 @@ Inline `palettes` must be an object mapping nonblank palette names to JSON objec
 
 ### `Active palette '<name>' is not defined in 'palettes'. Defined palettes: ...`
 
-`theme.palette` names a non-empty palette that is not defined in either inline `palettes` or `~/.config/bloom/palettes/*.json`. Fix the selected name, add the missing palette definition, or choose one of the listed palettes. Direct mappings such as `"from": "theme.palette"` do not require the palette to exist and keep working. An empty `theme.palette` is allowed for starter and font-only configs, but a mapping that needs `theme.active` (including the petal-scoped `active_palette` macro) or a palette lookup will fail until you select a defined palette.
+`theme.palette` names a non-empty palette that is not defined in either inline `palettes` or `~/.config/bloom/palettes/*.json`. Fix the selected name, add the missing palette definition, or choose one of the listed palettes. Direct mappings such as `"from": "theme.palette"` do not require the palette to exist and keep working. An empty `theme.palette` is allowed for starter and font-only configs, but a mapping that needs `theme.active` (including the built-in `active_palette` seed) or a palette lookup will fail until you select a defined palette.
 
 ## Mapping and dynamic path problems
 
@@ -121,10 +156,10 @@ Inline `palettes` must be an object mapping nonblank palette names to JSON objec
 A mapping's `from` path did not resolve to a value. Test the path directly:
 
 ```sh
-bloom peek -q 'font.face'
+bloom peek font.face
 ```
 
-Remember that `bloom peek -q` prints `undefined` for a missing static path, while `bloom apply` treats a missing mapping source as an error. If the path contains placeholders, make sure the referenced keys exist and contain a non-blank string or nonnegative integer. For palette mappings, a missing `theme.active...` path (or an `active_palette` mapping macro that expands to one) usually means no palette is selected or that the petal name is missing from the palette; see [Palette problems](#palette-problems) and the errors in [Dynamic paths](./dynamic-paths.md#errors).
+For a mapping that uses a local or contextual seed, include its petal name in the query. For example, run `bloom peek -p ghostty active_palette`. If the result is `undefined`, check `bloom peek theme.palette` and `bloom peek -t` to confirm that the selected palette contains a `ghostty` entry. See [Palette problems](#palette-problems) and [Dynamic path errors](./dynamic-paths.md#errors).
 
 ### `Missing reference '<name>' in '<template>'.`
 
