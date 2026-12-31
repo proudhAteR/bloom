@@ -1442,6 +1442,7 @@ palette = 'old' # active palette
         expect(result.stdout).toContain("deprecated");
         expect(result.stdout).toContain("--seeds");
         expect(result.stdout).toContain("--petal ");
+        expect(result.stdout).toContain("-o, --omit");
         expect(result.stdout).not.toContain("bloom edit");
         expect(await Bun.file(configPath).exists()).toBe(false);
     });
@@ -1737,5 +1738,67 @@ describe("Peek paths and seed listings", () => {
         expect(listing.stderr).toContain(file);
         expect(listing.stdout).toBe("");
         await expectNoWorkingCopies();
+    });
+});
+
+describe("Omitting petal fields", () => {
+    const mappings = [{ from: "family", to: "label" }];
+    const seeds = { family: "font.face" };
+    const zed = { name: "zed", path: "~/settings.json", format: "json", seeds, mappings };
+    const external = { path: "~/config", format: "ghostty", mappings };
+
+    beforeEach(async () => {
+        const directory = join(dirname(configPath), "petals");
+        await mkdir(directory);
+        await Bun.write(join(directory, "ghostty.json"), JSON.stringify(external));
+        await Bun.write(configPath, JSON.stringify({ font: { face: "Lilex" }, petals: [zed] }));
+    });
+
+    test("hides repeated fields on a single petal and ignores absent fields", async () => {
+        const inline = await runCli(["peek", "--petal", "zed", "--omit", "mappings", "-o", "seeds"]);
+        expect(inline.exitCode).toBe(0);
+        expect(JSON.parse(inline.stdout)).toEqual({ name: zed.name, path: zed.path, format: zed.format });
+        const file = await runCli(["peek", "-o", "seeds", "--petal", "ghostty", "-o", "path"]);
+        expect(file.exitCode).toBe(0);
+        expect(JSON.parse(file.stdout)).toEqual({ name: "ghostty", format: "ghostty", mappings });
+        expect(await Bun.file(configPath).text()).toBe(JSON.stringify({ font: { face: "Lilex" }, petals: [zed] }));
+        expect(await Bun.file(join(dirname(configPath), "petals", "ghostty.json")).text()).toBe(JSON.stringify(external));
+        await expectNoWorkingCopies();
+    });
+
+    test("filters only the petal list when the command also lists seeds and queries the same data", async () => {
+        const result = await runCli(["peek", "--seeds", "--petals", "-o", "mappings", "--omit", "seeds", "petals", "font.face"]);
+        const listing = { global: {}, petals: [{ name: "zed", seeds }] };
+        const summary = [
+            { name: "zed", path: zed.path, format: zed.format },
+            { path: external.path, format: external.format, name: "ghostty" },
+        ];
+        const complete = [zed, { ...external, name: "ghostty" }];
+        const outputs = [listing, summary, complete, "Lilex"].map(value => JSON.stringify(value, null, 2));
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toBe(outputs.join("\n") + "\n");
+        expect(result.stderr).toBe("");
+        await expectNoWorkingCopies();
+    });
+
+    test.each<[string[]]>([
+        [[]],
+        [["--seeds"]],
+        [["--petal", "zed", "family"]],
+        [["--petal", "zed", "--seeds"]],
+        [["petals"]],
+    ])("rejects --omit without a displayed petal definition %j", async args => {
+        const result = await runCli(["peek", ...args, "--omit", "mappings"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("Use --omit when displaying a petal");
+        expect(result.stdout).toBe("");
+        await expectNoWorkingCopies();
+    });
+
+    test("rejects a missing field argument", async () => {
+        const result = await runCli(["peek", "-p", "--omit"]);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("Not enough arguments following: omit");
+        expect(result.stdout.trim()).toBe("");
     });
 });

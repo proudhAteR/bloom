@@ -38,6 +38,14 @@ export const peek = {
         requiresArg: true,
         describe: "Print a petal definition or select its scope for paths and seeds",
     },
+    omit: {
+        alias: "o",
+        type: "string",
+        array: true,
+        nargs: 1,
+        requiresArg: true,
+        describe: "Hide a top-level petal field (repeatable)",
+    },
     query: {
         alias: "q",
         type: "string",
@@ -80,7 +88,7 @@ export const apply = {
  *
  * The collection flags keep their original order, followed by legacy queries
  * and then positional paths. Each group preserves repeats. Bloom handles
- * `--seeds` and `--petal` separately because neither supplies a source path.
+ * `--seeds`, `--petal` and `--omit` separately from the requested paths.
  *
  * @param options Parsed options, with repeated queries grouped by yargs.
  * @returns Paths to resolve against a single effective configuration.

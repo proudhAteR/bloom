@@ -35,7 +35,7 @@ VISUAL="code --wait" bloom edit
 
 ## bloom peek
 
-**Usage** `bloom peek [paths...] [-p] [--petal <name>] [-s] [-t] [-q <path>]...`
+**Usage** `bloom peek [paths...] [-p] [--petal <name>] [-s] [-o <field>] [-t] [-q <path>]...`
 
 Prints the entire config or selected values. If the config is missing, Bloom creates it from the starter template. It leaves existing config and app files alone. A successful query checks the source value only. It doesn’t validate the destination or preview changes to a file.
 
@@ -46,6 +46,7 @@ With no arguments, `bloom peek` prints the parsed on-disk config without loading
 | *(none)* | The entire on-disk config as JSON. |
 | `-p`, `--petals` | The combined `petals` array from `config.json` and `~/.config/bloom/petals/*.json`, including mappings. |
 | `--petal <name>` | A single petal definition. With paths or `--seeds`, selects the petal scope. |
+| `-o <field>`, `--omit <field>` | Hides a top-level field in `--petals` or single-petal output. Repeat for more fields. |
 | `-s`, `--seeds` | User-defined templates grouped by global and petal scope. |
 | `-t`, `--themes` | The combined `palettes` object from inline definitions and external files. |
 | `-q <path>`, `--query <path>` | The value at a config path in the effective view. May be repeated. Supports dot paths, array indexes like `petals[0].name`, `${...}` placeholders, and `theme.active`/`palettes`. |
@@ -55,6 +56,7 @@ Examples:
 ```sh
 bloom peek
 bloom peek -p
+bloom peek -p -o mappings
 bloom peek --petal zed
 bloom peek -t
 bloom peek -q 'font.face'

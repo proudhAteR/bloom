@@ -1,20 +1,17 @@
-import { colorize } from "json-colorizer";
 import { peekPaths, type PeekOptions } from "./cli/options";
 import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
 import type { EffectiveConfig } from "./models/EffectiveConfig";
-import type { PetalContext, SeedListing } from "./models/Seed";
+import type { PetalContext } from "./models/Seed";
 import { JsonEditor } from "./services/Editors/JsonEditor";
 import { EffectiveConfigResolver } from "./services/EffectiveConfigResolver";
+import { PeekFormatter, type PeekSelection } from "./services/Formatters/PeekFormatter";
 import { PetalBatch, type ResolvedMapping } from "./services/Petals/PetalBatch";
 import * as fh from "./utils/file";
 import { isBlankPetal, isBloomConfig, isPetalList } from "./utils/validation";
 
 /** Retains the local seed scope after skipping blank starter petals. */
 type IndexedPetal = { readonly petal: Petal; readonly index: number; };
-
-/** A config value, seed listing or missing static path returned by peek. */
-type PeekSelection = JsonValue | SeedListing | undefined;
 
 /**
  * Reads Bloom's JSON/JSONC config and applies mappings to JSON, Ghostty, and TOML petals.
@@ -25,6 +22,7 @@ type PeekSelection = JsonValue | SeedListing | undefined;
  */
 export class Bloom {
     private readonly resolver: EffectiveConfigResolver;
+    private readonly formatter = new PeekFormatter();
 
     private constructor(private readonly _config: JsonContent) {
         this.resolver = new EffectiveConfigResolver(_config);
@@ -65,6 +63,8 @@ export class Bloom {
      * @param options.petal Select a petal by name (`--petal`). Used alone,
      * this prints the full definition. Otherwise it sets the scope for queries and seed listings.
      * @param options.petals Print the configured petals (`--petals` or `-p`).
+     * @param options.omit Top-level fields to hide in displayed petal definitions
+     * (`--omit` or `-o`). Queries and seed listings keep their original values.
      * @param options.themes Print all defined palettes (`--themes` or `-t`).
      * @param options.query Legacy query supplied through `--query` or `-q`.
      * @throws If the selection, petal context or configuration is invalid,
@@ -76,6 +76,12 @@ export class Bloom {
      * await bloom.peek({ petal: "zed" });
      * ```
      *
+     * @example List each petal without its mappings or seed templates.
+     * ```ts
+     * const bloom = await Bloom.create();
+     * await bloom.peek({ petals: true, omit: ["mappings", "seeds"] });
+     * ```
+     *
      * @example Preview Zed's palette and font features in one invocation.
      * ```ts
      * const bloom = await Bloom.create();
@@ -85,7 +91,7 @@ export class Bloom {
     public async peek(options: PeekOptions = {}): Promise<void> {
         try {
             const values = await this.peekValues(options);
-            this.print(values);
+            this.formatter.print(values);
         } finally {
             await this.clean();
         }
@@ -186,7 +192,7 @@ export class Bloom {
     }
 
     /**
-     * Resolves every requested value before handing the results to {@link print}.
+     * Resolves every requested value before handing the results to {@link PeekFormatter.print}.
      *
      * Bare `peek` bypasses external files and seed validation. All other
      * selections share one effective view. With only `--petal`, return the
@@ -205,6 +211,11 @@ export class Bloom {
             throw new TypeError("Pass --petal only once.");
 
         const hasSelections = paths.length > 0 || options.seeds;
+        const singlePetal = options.petal !== undefined && !hasSelections;
+
+        if (options.omit?.length && !singlePetal && !options.petals)
+            throw new TypeError("Use --omit when displaying a petal with --petal or --petals.");
+
         if (!hasSelections && options.petal === undefined)
             return [this._config.read()];
 
@@ -213,31 +224,17 @@ export class Bloom {
             ? effective.ctx(options.petal)
             : undefined;
 
-        if (!hasSelections && context)
-            return [effective.read(`petals[${context.index}]`)];
+        if (singlePetal && context) {
+            const petal = effective.read(`petals[${context.index}]`);
+            return [this.formatter.petals(petal, options.omit)];
+        }
 
         const values = paths.map(path => effective.read(path, context));
+        // Only the leading --petals selection is filtered. Explicit queries can read the same path.
+        if (options.petals && options.omit?.length)
+            values[0] = this.formatter.petals(values[0], options.omit);
+
         return options.seeds ? [effective.listSeeds(context), ...values] : values;
-    }
-
-    /**
-     * Prints each selected value separately as indented JSON.
-     *
-     * Missing static paths print `undefined`. Highlighting respects the terminal
-     * capabilities and the `NO_COLOR` and `TERM` environment variables.
-     *
-     * @param values Resolved results in the order they should appear.
-     */
-    private print(values: readonly PeekSelection[]): void {
-        const highlight = Bun.enableANSIColors
-            && !process.env.NO_COLOR
-            && process.env.TERM !== "dumb";
-
-        for (const value of values) {
-            const serialized = JSON.stringify(value, null, 2);
-            console.log(serialized === undefined ? serialized
-                : highlight ? colorize(serialized) : serialized);
-        }
     }
 
     /**
