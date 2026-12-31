@@ -1,9 +1,9 @@
 import { parsePath } from "dot-prop";
 import type { JsonContent, JsonValue } from "../../models/Contents/JsonContent";
 import type { Definition } from "../../models/Definition";
-import type { ComputedSource, PetalContext, SeedDefinition, SeedReadContext, SeedScope, SeedSource } from "../../models/Seed";
+import type { ComputedSource, PetalContext, SeedDefinition, SeedReadContext, SeedScope, SeedSource, SeedTemplate, SeedValue } from "../../models/Seed";
 import type { ComputedSelection, SelectionResult } from "../../models/Selection";
-import { isNonEmptyString, isRecord } from "../../utils/validation";
+import { isNonEmptyString, isRecord, isSeedValue } from "../../utils/validation";
 import { ConfigPathResolver } from "../ConfigPathResolver";
 import { DefinitionRegistry } from "../Definitions/DefinitionRegistry";
 
@@ -138,17 +138,19 @@ export class SeedResolver {
      * Reads a path after resolving at most one leading seed name.
      *
      * A petal's local seed takes precedence over the global seed of the same
-     * name. Without a petal, a contextual seed is inactive and the original
-     * path is read as an ordinary config path. Only a whole leading segment
-     * matches, so a seed named `font` cannot capture `font_size`.
+     * name. If either template references `${petal.name}`, the seed is inactive
+     * without a petal and Bloom reads the original path as ordinary config
+     * data. Only a whole leading segment matches, so a seed named `font`
+     * cannot capture `font_size`.
      *
      * @param path Static or interpolated query or mapping source.
      * @param context Petal name for contextual templates or the combined petal
      * entry for local overrides. Omit for a context-free query.
      * @returns The selected JSON value, or `undefined` for a missing static
      * path or an absent petal entry in a contextual lookup.
-     * @throws If interpolation fails or a read depends on an unavailable
-     * computed value. Seed failures include the seed name, origin and template.
+     * @throws If interpolation fails, both seed targets are missing or a read
+     * depends on an unavailable computed value. Seed failures include the
+     * seed name, origin and declared templates.
      *
      * @example Read the selected variant for the Zed petal.
      * ```ts
@@ -201,7 +203,9 @@ export class SeedResolver {
         const scope = indexed && this.locals.has(context.index) ? context.index : petalName;
         const name = this.leadingName(path);
         let seed = name ? this.find(name, scope) : undefined;
-        if (!petalName?.trim() && seed?.value.references.includes("petal.name")) seed = undefined;
+        const contextual = seed?.value.references.includes("petal.name")
+            || seed?.value.fallback?.references.includes("petal.name");
+        if (!petalName?.trim() && contextual) seed = undefined;
 
         try {
             if (!seed) this.checkTemplate(path);
@@ -215,11 +219,59 @@ export class SeedResolver {
         } catch (error) {
             if (!seed) throw error;
             const reason = error instanceof Error ? error.message : String(error);
+            const { template, fallback } = seed.value;
+            const alternative = fallback ? ` with fallback '${fallback.template}'` : "";
             throw new TypeError(
-                `Seed '${seed.name}' from '${seed.origin}' using '${seed.value.template}': ${reason}`,
+                `Seed '${seed.name}' from '${seed.origin}' using '${template}'${alternative}: ${reason}`,
                 { cause: error },
             );
         }
+    }
+
+    /**
+     * Expands a template and reads its target without interpreting absence.
+     *
+     * @param source Primary or fallback template validated during registration.
+     * @param petalName Literal key to bind inside the template for this read.
+     * @returns The expanded path and its value, including `undefined` for a miss.
+     * @throws If a selector is missing or invalid, or the path depends on an
+     * unavailable computed value. These failures stop resolution immediately.
+     */
+    private target(source: SeedTemplate, petalName?: string) {
+        this.checkTemplate(source.template, source.references);
+        const path = this.paths.expand(source.template, { petalName });
+        this.assertAvailable(path);
+        return { path, value: this.paths.readConcrete(path) };
+    }
+
+    /**
+     * Selects the primary target or, only when absent, its fallback.
+     *
+     * Every JSON value, including `null`, selects the entire primary target.
+     * A missing child of that target cannot cause a second lookup on the
+     * fallback. Single-path seeds retain their existing static and dynamic
+     * lookup rules.
+     *
+     * @param seed Registered definition for the selected scope.
+     * @param petalName Petal context shared by both templates.
+     * @returns The selected path and value for subsequent suffix traversal.
+     * @throws If both targets are missing, a required dynamic path is absent,
+     * or a template cannot be expanded.
+     */
+    private resolveTarget(seed: SeedDefinition, petalName?: string) {
+        const primary = this.target(seed, petalName);
+        if (primary.value !== undefined) return primary;
+
+        if (seed.fallback) {
+            const fallback = this.target(seed.fallback, petalName);
+            if (fallback.value !== undefined) return fallback;
+            throw new TypeError(`Neither '${primary.path}' nor fallback '${fallback.path}' exists.`);
+        }
+
+        if (seed.references.some(ref => ref !== "petal.name")) {
+            throw new TypeError(`Bloom config path '${primary.path}' resolved from '${seed.template}' does not exist.`);
+        }
+        return primary;
     }
 
     /**
@@ -236,18 +288,12 @@ export class SeedResolver {
      * @throws If a required dynamic lookup fails or a dependency is unavailable.
      */
     private readSeed(seed: SeedDefinition, suffix: string, petalName?: string): JsonValue | undefined {
-        this.checkTemplate(seed.template, seed.references);
-        const target = this.paths.expand(seed.template, { petalName });
-        this.assertAvailable(target);
-        const value = this.paths.readConcrete(target);
-        if (value === undefined && seed.references.some(ref => ref !== "petal.name")) {
-            throw new TypeError(`Bloom config path '${target}' resolved from '${seed.template}' does not exist.`);
-        }
+        const { path, value } = this.resolveTarget(seed, petalName);
         if (value === undefined || !suffix) return value;
 
         // Only the definition has petal context. Suffix selectors always read the config root.
         this.checkTemplate(suffix);
-        const resolved = target + this.paths.expand(suffix);
+        const resolved = path + this.paths.expand(suffix);
         this.assertAvailable(resolved);
         const result = this.paths.readConcrete(resolved);
         if (result === undefined && this.paths.references(suffix).length > 0) {
@@ -319,6 +365,40 @@ export class SeedResolver {
     }
 
     /**
+     * Checks a source path without looking up its selectors.
+     *
+     * @param template Original path retained for expansion and diagnostics.
+     * @returns A frozen template with its references in declaration order.
+     * @throws If the source path or a selector has invalid syntax.
+     */
+    private template(template: string): SeedTemplate {
+        const references = Object.freeze(this.paths.validateTemplate(template));
+        return Object.freeze({ template, references });
+    }
+
+    /**
+     * Copies a declaration into the registry's immutable representation.
+     *
+     * Both templates are checked at registration, even when the current
+     * configuration would always satisfy the primary lookup.
+     *
+     * @param value A source path or a pair of primary and fallback paths.
+     * @param scope The declaring petal's scope, omitted for global definitions.
+     * @returns The validated definition, independent of the caller's object.
+     * @throws If either template contains an invalid path.
+     */
+    private definition(value: SeedValue, scope?: SeedScope): SeedDefinition {
+        if (typeof value === "string")
+            return Object.freeze({ ...this.template(value), scope });
+
+        return Object.freeze({
+            ...this.template(value.path),
+            fallback: this.template(value.fallback),
+            scope,
+        });
+    }
+
+    /**
      * Validates one source and records its definitions in the appropriate registry.
      *
      * Computed names are destination paths. Lookup seeds require simple
@@ -341,8 +421,8 @@ export class SeedResolver {
 
         const registry = computed ? this.computed : scope === undefined ? this.globals : this.localRegistry(scope);
         const kind = computed ? "computed path" : "seed";
-        for (const [name, template] of Object.entries(definitions)) {
-            let references: readonly string[];
+        for (const [name, value] of Object.entries(definitions)) {
+            let definition: SeedDefinition;
             try {
                 if (!computed && this.leadingName(name) !== name) {
                     throw new TypeError("Expected a simple identifier.");
@@ -351,18 +431,19 @@ export class SeedResolver {
                 if (!name.trim() || segments.length === 0 || segments.includes("") || name.includes("${")) {
                     throw new TypeError("Invalid or unsafe destination name.");
                 }
-                if (!isNonEmptyString(template)) throw new TypeError("Expected a nonblank source path.");
-                references = Object.freeze(this.paths.validateTemplate(template));
+                if (computed && !isNonEmptyString(value)) throw new TypeError("Expected a nonblank source path.");
+                if (!isSeedValue(value)) throw new TypeError("Expected a nonblank path or a pair of 'path' and 'fallback' strings.");
+                definition = this.definition(value, scope);
             } catch (error) {
                 const reason = error instanceof Error ? error.message : String(error);
                 throw new TypeError(`Invalid ${kind} '${name}' in '${origin}': ${reason}`, { cause: error });
             }
-            registry.register(name, Object.freeze({ template, scope, references }), origin);
+            registry.register(name, definition, origin);
         }
     }
 
     /**
-     * Rejects a definition whose leading segment names another visible seed.
+     * Rejects a primary or fallback path that starts with a visible seed.
      *
      * Run after all registrations so forward references and cycles are checked
      * in either declaration order. Placeholder references remain config reads.
@@ -371,12 +452,18 @@ export class SeedResolver {
      */
     private validateReferences(): void {
         for (const registry of [this.globals, this.computed, ...this.locals.values()]) {
-            for (const { name, origin, value: { template, scope } } of registry.entries()) {
-                const target = this.leadingName(template);
-                if (target && this.find(target, scope)) {
-                    throw new TypeError(`Definition '${name}' in '${origin}' cannot reference seed '${target}'.`);
-                }
+            for (const entry of registry.entries()) {
+                this.validateReference(entry, entry.value.template);
+                if (entry.value.fallback) this.validateReference(entry, entry.value.fallback.template);
             }
+        }
+    }
+
+    /** Checks one template against the seeds visible in the declaring scope. */
+    private validateReference(entry: Definition<SeedDefinition>, template: string): void {
+        const target = this.leadingName(template);
+        if (target && this.find(target, entry.value.scope)) {
+            throw new TypeError(`Definition '${entry.name}' in '${entry.origin}' cannot reference seed '${target}'.`);
         }
     }
 }

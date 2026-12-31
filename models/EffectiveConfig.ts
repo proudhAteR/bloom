@@ -79,8 +79,9 @@ export class EffectiveConfig {
     /**
      * Lists user templates without evaluating any selector or seed target.
      *
-     * Global definitions remain visible alongside local overrides. Copy each
-     * map so changing a returned listing cannot affect subsequent listings.
+     * Global definitions remain visible alongside local overrides. Copy the
+     * nested fallback declarations so callers can edit a listing without
+     * changing the original templates or subsequent listings.
      *
      * @param context Optional petal that limits which local definitions appear.
      * @returns Global declarations and nonempty local maps in configuration order.
@@ -97,10 +98,10 @@ export class EffectiveConfig {
         for (const source of this.sources) {
             if (source.petal === undefined) continue;
             if (context && source.petalIndex !== context.index) continue;
-            petals.push({ name: source.petal, seeds: { ...source.seeds } });
+            petals.push({ name: source.petal, seeds: source.seeds });
         }
 
-        return { global: { ...global?.seeds }, petals };
+        return structuredClone({ global: global?.seeds ?? {}, petals });
     }
 
     /**

@@ -1,10 +1,28 @@
 /**
- * Maps a seed name to a source path template.
+ * Declares an alternative source for a missing seed target.
  *
- * Keys are simple identifiers for lookup seeds and destination paths for
- * computed definitions. The containing source determines which rules apply.
+ * Both paths support interpolation and petal context. Bloom validates both
+ * templates when registering the seed and reads the fallback only after the
+ * primary path expands successfully and selects a missing value.
+ *
+ * @example Use each app's defaults for fonts with no custom feature set.
+ * ```ts
+ * const features: SeedFallback = {
+ *     path: "font.${petal.name}.features.${font.face}",
+ *     fallback: "font.${petal.name}.features.default",
+ * };
+ * ```
  */
-export type SeedMap = Readonly<Record<string, string>>;
+export interface SeedFallback {
+    readonly path: string;
+    readonly fallback: string;
+}
+
+/** A single source path or a pair of primary and fallback paths. */
+export type SeedValue = string | SeedFallback;
+
+/** Maps seed names to their declarations in a global or petal scope. */
+export type SeedMap = Readonly<Record<string, SeedValue>>;
 
 /**
  * Identifies one petal for a query or mapping in the combined petal list.
@@ -63,23 +81,24 @@ export interface SeedSource {
  * the value to copy into the clone before any query or mapping runs.
  */
 export interface ComputedSource {
-    /** Destination paths mapped to their source templates. */
-    readonly computed: SeedMap;
+    /** Each computed destination accepts a single source template. */
+    readonly computed: Readonly<Record<string, string>>;
     /** Source of the internal definitions, normally `config/default-seeds.json`. */
     readonly origin: string;
 }
 
-/**
- * Parsed template stored as the value of a registry entry.
- *
- * The registry retains the name and origin. Keeping the references here
- * lets the resolver check context requirements without evaluating selectors.
- */
-export interface SeedDefinition {
+/** A validated path with the selectors needed to check its context before a read. */
+export interface SeedTemplate {
     /** Source path as declared, retained for expansion and error reporting. */
     readonly template: string;
     /** Unescaped placeholder references in declaration order. */
     readonly references: readonly string[];
+}
+
+/** A registered primary template and its optional alternative in the same scope. */
+export interface SeedDefinition extends SeedTemplate {
+    /** Selected only when the primary target is absent, before reading any suffix. */
+    readonly fallback?: SeedTemplate;
     /** Scope used to check for references to other seeds during registration. */
     readonly scope?: SeedScope;
 }

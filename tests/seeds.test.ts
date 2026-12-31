@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { JsonContent, type JsonObject } from "../models/Contents/JsonContent";
 import type { SeedMap } from "../models/Seed";
 import { SeedResolver } from "../services/Seeds/SeedResolver";
+import { assertSeedMap, isSeedMap } from "../utils/validation";
 
 function config(data: JsonObject = {}) {
     return new JsonContent("effective", data, new ArrayBuffer(0));
@@ -100,7 +101,142 @@ describe("Seed lookup", () => {
     });
 });
 
+describe("Seed fallbacks", () => {
+    const fontFeatures = {
+        path: "font.${petal.name}.features.${font.face}",
+        fallback: "font.${petal.name}.features.default",
+    };
+
+    test("selects a font override or the current petal's typed default", () => {
+        const font = {
+            face: "JetBrains Mono",
+            zed: { features: { default: { calt: true }, Lilex: { liga: true, calt: true } } },
+            ghostty: { features: { default: "calt", Lilex: "liga,calt" } },
+        };
+        const seeds = resolver({ font }, { font_features: fontFeatures });
+        const zed = { name: "zed", index: 0 };
+
+        expect(seeds.readPath("font_features")).toBeUndefined();
+        expect(seeds.readPath("font_features", zed)).toEqual({ calt: true });
+        expect(seeds.readMapping("font_features", zed)).toEqual({ calt: true });
+        expect(seeds.readPath("font_features", "ghostty")).toBe("calt");
+
+        font.face = "Lilex";
+        expect(seeds.readPath("font_features", "ghostty")).toBe("liga,calt");
+        expect(seeds.readMapping("font_features", zed)).toEqual({ liga: true, calt: true });
+    });
+
+    test.each([false, 0, "", null])("keeps %j without evaluating a broken fallback selector", value => {
+        const seeds = resolver({ value }, {
+            primary: { path: "value", fallback: "items.${missing}" },
+            secondary: { path: "absent", fallback: "value" },
+        });
+        expect(seeds.readMapping("primary", { name: "zed", index: 0 })).toBe(value);
+        expect(seeds.readPath("secondary")).toBe(value);
+    });
+
+    test("chooses the entire target before traversing its suffix", () => {
+        const seeds = resolver({
+            selected: "work",
+            profiles: { work: { size: 14 }, default: { weight: 400, items: [{ "a.b": "${literal}" }] } },
+            key: "a.b",
+        }, {
+            profile: { path: "profiles.${selected}", fallback: "profiles.default" },
+            other: { path: "profiles.missing", fallback: "profiles.default" },
+        });
+        expect(seeds.readPath("profile.size")).toBe(14);
+        expect(seeds.readPath("profile.weight")).toBeUndefined();
+        expect(() => seeds.readMapping("profile.weight", { name: "zed", index: 0 })).toThrow("profile.weight");
+        expect(seeds.readPath("other.items[0].${key}")).toBe("${literal}");
+        expect(() => seeds.readPath("other.${missing}")).toThrow("Missing reference 'missing'");
+    });
+
+    test("requires context even when only the fallback binds a literal petal name", () => {
+        const seeds = resolver({ value: true, apps: { "app[0].v2": 8 } }, {
+            primary: { path: "value", fallback: "apps.${petal.name}" },
+            secondary: { path: "absent", fallback: "apps.${petal.name}" },
+        });
+        expect(seeds.readPath("primary")).toBeUndefined();
+        expect(seeds.readPath("primary", "app[0].v2")).toBe(true);
+        expect(seeds.readPath("secondary", "app[0].v2")).toBe(8);
+    });
+
+    test("keeps a local fallback independent of a shadowed global and the original declaration", () => {
+        const local = { path: "missing", fallback: "editor" };
+        const seeds = new SeedResolver(config({ shared: 12, editor: 14 }), [
+            { origin: "config.json", seeds: { size: { path: "missing", fallback: "shared" } } },
+            { origin: "zed.json", petal: "zed", petalIndex: 1, seeds: { size: local } },
+        ]);
+        local.fallback = "shared";
+        expect(seeds.readMapping("size", { name: "zed", index: 1 })).toBe(14);
+        expect(seeds.readMapping("size", { name: "other", index: 0 })).toBe(12);
+        expect(seeds.readPath("size")).toBe(12);
+    });
+
+    test("propagates selector failures and identifies both expanded targets when absent", () => {
+        const seeds = resolver({ font: { face: "Mono" }, value: "ok", invalid: false }, {
+            features: fontFeatures,
+            missing: { path: "items.${unknown}", fallback: "value" },
+            broken: { path: "items.${invalid}", fallback: "value" },
+            alternative: { path: "absent", fallback: "items.${unknown}" },
+        });
+        expect(() => seeds.readPath("missing")).toThrow("Missing reference 'unknown'");
+        expect(() => seeds.readPath("broken")).toThrow("Reference 'invalid' in 'items.${invalid}' must be a nonblank string");
+        expect(() => seeds.readPath("alternative")).toThrow("Missing reference 'unknown'");
+        const failure = /Seed 'features' from 'config.json'.*'font.zed.features.Mono'.*'font.zed.features.default'/;
+        expect(() => seeds.readPath("features", "zed")).toThrow(failure);
+        expect(() => seeds.readMapping("features", { name: "zed", index: 0 })).toThrow(failure);
+    });
+
+    test("reports unavailable computed paths only on the branch being read", () => {
+        const seeds = new SeedResolver(config({ value: "ok" }), [{
+            origin: "config.json",
+            seeds: {
+                valid: { path: "value", fallback: "profile.current" },
+                invalid: { path: "profile.current", fallback: "value" },
+                missing: { path: "absent", fallback: "profile.current" },
+            },
+        }], [{ origin: "defaults", computed: { "profile.current": "profiles.${selected}" } }]);
+        seeds.materialize(() => ({ state: "unavailable", reason: "No such profile" }));
+        expect(seeds.readPath("valid")).toBe("ok");
+        expect(() => seeds.readPath("invalid")).toThrow("No such profile");
+        expect(() => seeds.readPath("missing")).toThrow("No such profile");
+    });
+});
+
 describe("Seed validation", () => {
+    test("accepts mixed declarations and rejects malformed pairs at their declaration site", () => {
+        const valid = { family: "font.face", features: { path: "chosen", fallback: "defaults" } };
+        expect(isSeedMap(valid)).toBe(true);
+        for (const entry of [
+            {}, { path: "chosen" }, { fallback: "defaults" }, { path: " ", fallback: "defaults" },
+            { path: "chosen", fallback: "" }, { path: "chosen", fallback: true },
+            { ...valid.features, extra: "ignored" }, [valid.features], null,
+        ]) {
+            const map = { ...valid, broken: entry };
+            expect(isSeedMap(map)).toBe(false);
+            expect(() => assertSeedMap(map, "zed.json")).toThrow("Invalid seed 'broken' in 'zed.json'");
+        }
+    });
+
+    test("checks unused fallback syntax and rejects seed references in either path", () => {
+        for (const fallback of ["items.${", "items..key", "items.__proto__", "items.${constructor}"]) {
+            expect(() => resolver({ value: true }, { choice: { path: "value", fallback } }))
+                .toThrow("Invalid seed 'choice' in 'config.json'");
+        }
+        expect(() => resolver({}, { a: { path: "data", fallback: "a" } })).toThrow("cannot reference seed 'a'");
+        expect(() => resolver({}, { a: { path: "b", fallback: "data" }, b: "data" })).toThrow("cannot reference seed 'b'");
+        expect(() => resolver({}, {
+            a: { path: "first", fallback: "b.field" }, b: { path: "second", fallback: "a" },
+        })).toThrow("cannot reference seed 'b'");
+    });
+
+    test("rejects fallback objects at computed destinations even from untyped sources", () => {
+        const computed = JSON.parse('{"theme.active":{"path":"source","fallback":"other"}}');
+        expect(() => new SeedResolver(config(), [], [{ origin: "defaults", computed }]))
+            .toThrow("Invalid computed path 'theme.active' in 'defaults'");
+    });
+
     test.each(["", "a.b", "bad name", "0name", "a[0]", "__proto__", "constructor", "prototype"])(
         "rejects invalid or unsafe names (%s)",
         name => expect(() => resolver({}, { [name]: "value" })).toThrow("config.json"),

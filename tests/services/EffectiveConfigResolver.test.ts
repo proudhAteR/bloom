@@ -146,6 +146,21 @@ describe("Config-defined seeds", () => {
 });
 
 describe("Effective config previews", () => {
+    test("copies nested fallback pairs in both global and petal listings", () => {
+        const global = { size: { path: "font.size", fallback: "sizes.default" } };
+        const zed = { name: "zed", seeds: { size: { path: "font.editor", fallback: "sizes.editor" } } };
+        const source = config({ seeds: global, petals: [zed], sizes: { default: 12, editor: 14 } });
+        const view = new EffectiveConfigResolver(source).resolve();
+        const context = view.ctx("zed");
+        const listing = view.listSeeds(context);
+        Object.assign(listing.global.size!, { fallback: "changed" });
+        Object.assign(listing.petals[0]!.seeds.size!, { path: "changed" });
+
+        expect(view.listSeeds()).toEqual({ global, petals: [zed] });
+        expect(view.read("size")).toBe(12);
+        expect(view.readMapping("size", context)).toBe(14);
+    });
+
     test("lists repeated inline names independently and refuses to guess which entry to preview", () => {
         const global = { family: "font.face" };
         const first = { name: "zed", seeds: { family: "font.editor" } };
