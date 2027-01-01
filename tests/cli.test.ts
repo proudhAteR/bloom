@@ -483,6 +483,64 @@ describe("Bloom CLI", () => {
         }
     });
 
+    test.each([
+        ["inline", "my-app", false, ".json", ""],
+        ["case-only", "MY-APP", false, ".json", ""],
+        ["external", "my-app", true, ".json", ""],
+        ["Greek sigma", "my-app", false, ".Σ", ".σ"],
+        ["sharp S", "my-app", false, ".ẞ", ".ß"],
+        ["canonical equivalents", "my-app", false, ".é", ".e\u0301"],
+    ] as const)(
+        "rejects a backup collision (%s) before changing files", async (_case, secondName, external, firstExt, secondExt) => {
+            const first = join(cwd, "a" + firstExt);
+            const second = join(cwd, "b" + secondExt);
+            const backup = join(root, tempName, "my-app", "previous" + firstExt);
+            const firstPetal = { name: "my app", path: first, format: "json", mappings: [{ from: "font.face", to: "font" }] };
+            const secondPetal = { path: second, format: "json", mappings: firstPetal.mappings };
+            const config = JSON.stringify({
+                font: { face: "original" },
+                petals: external ? [firstPetal] : [firstPetal, { name: secondName, ...secondPetal }],
+            });
+            if (external) {
+                const petalDir = join(dirname(configPath), "petals");
+                await mkdir(petalDir);
+                await Bun.write(join(petalDir, secondName + ".json"), JSON.stringify(secondPetal));
+            }
+            await Bun.write(configPath, config);
+            await Bun.write(first, '{"font":"first"}');
+            await Bun.write(second, '{"font":"second"}');
+            await mkdir(dirname(backup), { recursive: true, mode: 0o700 });
+            await Bun.write(backup, "earlier backup");
+            const before = await captureFiles([first, second, backup, configPath]);
+
+            const result = await runCli(["apply", "-f", "new"]);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("'my app'");
+            expect(result.stderr).toContain(`'${secondName}'`);
+            expect(result.stderr).toContain("previous" + (secondExt || ".json"));
+            await expectUnchangedFiles(before);
+            await expectNoWorkingCopies();
+        },
+    );
+
+    test("allows sanitized names to share a folder when their backup files differ", async () => {
+        const first = join(cwd, "first.json");
+        const second = join(cwd, "second.jsonc");
+        const petals = [
+            { name: "my app", path: first, mappings: [{ from: "font", to: "font" }] },
+            { name: "my-app", path: second, mappings: [{ from: "font", to: "font" }] },
+        ];
+        await Bun.write(configPath, JSON.stringify({ font: "new", petals }));
+        await Bun.write(first, '{"font":"first"}');
+        await Bun.write(second, '{"font":"second"}');
+
+        const result = await runCli(["apply"]);
+        expect(result.exitCode).toBe(0);
+        const folder = join(root, tempName, "my-app");
+        expect(await Bun.file(join(folder, "previous.json")).text()).toBe('{"font":"first"}');
+        expect(await Bun.file(join(folder, "previous.jsonc")).text()).toBe('{"font":"second"}');
+    });
+
     test("applies overrides before interpolation and preserves objects across shared destinations", async () => {
         const path = join(cwd, "app.json");
         const link = join(cwd, "app-link.json");

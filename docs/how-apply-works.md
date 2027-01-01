@@ -38,7 +38,7 @@ On Linux that is usually `/tmp/bloom-<uid>/<petal-name>/previous.<extension>`. O
 
 - The backup folder is derived from the petal's `name`. Bloom trims the name and replaces characters outside `A–Z`, `a–z`, `0–9`, `.`, `_`, and `-` with `-`.
 - Each time Bloom commits a petal, it replaces that petal’s backup with the snapshot it used for that edit.
-- Use names that stay unique after cleanup. For example, `my app` and `my-app` share a folder. If their backup extensions also match, the second backup replaces the first.
+- Names such as `my app` and `my-app` map to the same backup folder. Different extensions can coexist there. If two petals would use the same backup file, even ignoring case, `apply` reports both names and stops before committing any changes. This applies to inline and external petals alike.
 - Backups live in the temp directory and may be cleared by your OS. Copy anything you want to keep somewhere else.
 
 To restore a file, **check the backup before running apply again**. Compare it with the destination and copy it back manually if it’s the version you want. See [Files and environment](./files-and-environment.md#temporary-files-and-backups) to locate it.

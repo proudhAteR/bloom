@@ -26,6 +26,7 @@ export interface ResolvedMapping {
 interface StagedPetal {
     petal: Petal;
     content: FileContent<unknown>;
+    backupPath: string;
 }
 
 /**
@@ -51,6 +52,7 @@ interface StagedPetal {
 export class PetalBatch {
     private readonly staged: StagedPetal[] = [];
     private readonly latestByPath = new Map<string, string>();
+    private readonly backupOwners = new Map<string, string>();
 
     /**
      * Applies a petal's mappings to a temporary copy of its destination.
@@ -59,10 +61,16 @@ export class PetalBatch {
      * second petal starts from the first petal's staged result. The destination
      * and its backup remain unchanged until {@link commit}.
      *
+     * Backup paths are compared conservatively even on case-sensitive hosts.
+     * Lowercasing keeps case pairs such as ẞ/ß together; uppercasing the
+     * result also unifies context-dependent forms such as final ς and σ.
+     * Only the comparison key is normalized, not the on-disk backup name.
+     * A rejected clone is still tracked for cleanup.
+     *
      * @param petal The application file to edit and the format to use.
      * @param mappings Resolved values in the order the editor should apply them.
      * @throws If the format is unknown, the source cannot be read or parsed,
-     * or the editor cannot apply a mapping or write the working file.
+     * a backup path is already claimed, or a mapping or working copy fails.
      */
     public async stage(petal: Petal, mappings: readonly ResolvedMapping[]): Promise<void> {
         const editor = this.editor(petal);
@@ -72,7 +80,15 @@ export class PetalBatch {
         const source = this.latestByPath.get(path) ?? path;
         const content = await editor.clone(source, petal.name);
 
-        this.staged.push({ petal, content });
+        const backupPath = petalBackupPath(petal, content.format);
+        this.staged.push({ petal, content, backupPath });
+        const key = backupPath.normalize().toLowerCase().toUpperCase().normalize();
+        const owner = this.backupOwners.get(key);
+        if (owner !== undefined) {
+            throw new Error(`Petals '${owner}' and '${petal.name}' share backup path '${backupPath}'. Rename one of the petals.`);
+        }
+        this.backupOwners.set(key, petal.name);
+
         for (const { to, value } of mappings) content.set(to, value);
         await content.apply(content.tmp);
         this.latestByPath.set(path, content.tmp);
@@ -88,11 +104,11 @@ export class PetalBatch {
      * already succeeded remain in place.
      */
     public async commit(): Promise<void> {
-        for (const { petal, content } of this.staged) {
+        for (const { petal, content, backupPath } of this.staged) {
             const backup = content.tmp + ".backup";
             await writeFile(backup, new Uint8Array(content.snapshot), { flag: "wx", mode: 0o600 });
             try {
-                await rename(backup, petalBackupPath(petal, content.format));
+                await rename(backup, backupPath);
             } finally {
                 await unlink(backup).catch(() => undefined);
             }
