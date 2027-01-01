@@ -47,6 +47,8 @@ To restore a file, **check the backup before running apply again**. Compare it w
 
 Bloom resolves each petal's destination with `realpath` before staging, so a symlinked config (for example, one managed by a dotfiles repo) is followed to its target. When Bloom commits, it writes through the configured path, leaving the symlink itself intact.
 
+Petals that share a destination must use the same format. For example, if a symlink ends in `.ghostty` but points to a TOML file, set `"format": "toml"` on that petal. If the formats differ, Bloom names both petals and stops before writing any destinations, backups or saved overrides.
+
 If two petals point at the same real file — including two different symlinks to it — the second petal starts from the first petal's staged result instead of the original file. That means:
 
 - edits chain in config order, so both petals' mappings land in the file;

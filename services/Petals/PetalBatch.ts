@@ -50,32 +50,40 @@ interface StagedPetal {
  */
 export class PetalBatch {
     private readonly staged: StagedPetal[] = [];
-    private readonly latestByPath = new Map<string, string>();
+    private readonly latestByPath = new Map<string, StagedPetal>();
 
     /**
      * Applies a petal's mappings to a temporary copy of its destination.
      *
-     * When two paths resolve to the same file, including through symlinks, the
-     * second petal starts from the first petal's staged result. The destination
-     * and its backup remain unchanged until {@link commit}.
+     * Petals that resolve to the same file must use the same format, even
+     * through symlinks. Each starts from the previous petal's staged result.
+     * The destination and its backup remain unchanged until {@link commit}.
      *
      * @param petal The application file to edit and the format to use.
      * @param mappings Resolved values in the order the editor should apply them.
-     * @throws If the format is unknown, the source cannot be read or parsed,
-     * or the editor cannot apply a mapping or write the working file.
+     * @throws If the format is unknown or conflicts with an earlier petal,
+     * the source cannot be read or parsed, or the editor cannot apply a
+     * mapping or write the working file.
      */
     public async stage(petal: Petal, mappings: readonly ResolvedMapping[]): Promise<void> {
-        const editor = this.editor(petal);
+        const format = this.resolveFormat(petal);
         const path = await realpath(
             resolveFilePath(petal.path)
         );
-        const source = this.latestByPath.get(path) ?? path;
-        const content = await editor.clone(source, petal.name);
-
-        this.staged.push({ petal, content });
+        const previous = this.latestByPath.get(path);
+        if (previous && previous.content.format !== format) {
+            throw new TypeError(
+                `Conflicting formats for '${path}': '${previous.petal.name}' (${previous.content.format}) ` +
+                `and '${petal.name}' (${format}).`,
+            );
+        }
+        const source = previous?.content.tmp ?? path;
+        const content = await editors[format].clone(source, petal.name);
+        const staged = { petal, content };
+        this.staged.push(staged);
         for (const { to, value } of mappings) content.set(to, value);
         await content.apply(content.tmp);
-        this.latestByPath.set(path, content.tmp);
+        this.latestByPath.set(path, staged);
     }
 
     /**
@@ -113,14 +121,14 @@ export class PetalBatch {
     }
 
     /**
-     * Selects the editor for a petal. An empty or omitted format uses the
+     * Resolves the format for a petal. An empty or omitted format uses the
      * configured path's extension, even when the path is a symlink.
      * Annotated shell files need an explicit `shell` format unless the
      * configured path ends in `.shell`.
      *
      * @throws A {@link TypeError} if no editor supports the selected format.
      */
-    private editor({ name, format, path }: Petal) {
+    private resolveFormat({ name, format, path }: Petal) {
         const extension = this.ext(path);
         const key = format || extension;
         if (!Object.hasOwn(editors, key)) {
@@ -129,7 +137,7 @@ export class PetalBatch {
                 : `Unknown extension '.${extension}' for petal '${name}'. Set its format explicitly.`);
         }
 
-        return editors[key as keyof typeof editors];
+        return key as keyof typeof editors;
     }
 
     private ext(path: string) {

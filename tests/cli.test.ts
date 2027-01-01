@@ -1384,6 +1384,45 @@ palette = 'old' # active palette
         }
     });
 
+    test.each([false, true])("rejects conflicting formats for a shared destination (case %#)", async alias => {
+        const path = join(cwd, "app.toml");
+        const second = alias ? join(cwd, "app.ghostty") : path;
+        await Bun.write(path, 'size = 12\ncolor = "red" # keep\n');
+        if (alias) await symlink(path, second);
+        await Bun.write(configPath, JSON.stringify({
+            font: { size: 12 },
+            color: "blue",
+            petals: [
+                { name: "font", path, mappings: [{ from: "font.size", to: "size" }] },
+                {
+                    name: "theme",
+                    path: second,
+                    format: alias ? undefined : "ghostty",
+                    mappings: [{ from: "color", to: "color" }],
+                },
+            ],
+        }));
+        const backups = [
+            join(root, tempName, "font", "previous.toml"),
+            join(root, tempName, "theme", alias ? "previous.ghostty" : "previous.toml"),
+        ];
+        for (const backup of backups) {
+            await mkdir(dirname(backup), { recursive: true, mode: 0o700 });
+            await Bun.write(backup, "prior backup");
+        }
+        const before = await captureFiles([path, configPath, ...backups]);
+
+        const result = await runCli(["apply", "--size", "14"]);
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("app.toml");
+        expect(result.stderr).toContain("'font' (toml)");
+        expect(result.stderr).toContain("'theme' (ghostty)");
+        await expectUnchangedFiles(before);
+        if (alias) expect(await readlink(second)).toBe(path);
+        await expectNoWorkingCopies();
+    });
+
     test("stages shell edits through a symlink with a separate snapshot per petal", async () => {
         const path = join(cwd, "config.fish");
         const link = join(cwd, "linked.fish");
