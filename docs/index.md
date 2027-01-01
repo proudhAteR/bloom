@@ -10,6 +10,8 @@ group: Getting started
 
 Bloom is a command-line tool for sharing settings across apps. For example, your editor and terminal might use different keys for the same font. Store the font name once in Bloom and tell it where each app expects that value.
 
+If you want to try this without touching your real settings, [sync a font in disposable Zed and Ghostty configs](./font-sync.md).
+
 ## How it works
 
 1. [Install Bloom](./installation.md) on macOS or Linux with Git and Bun.

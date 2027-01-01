@@ -7,6 +7,8 @@ group: Getting started
 
 Bloom reads `~/.config/bloom/config.json` as JSON with support for comments and trailing commas. Run `bloom edit` to open it — Bloom uses `-e`, then `$VISUAL`, then `$EDITOR`. If the file is missing, Bloom creates it from the bundled starter config.
 
+For a working example with before-and-after files, [try font syncing in a temporary home](./font-sync.md).
+
 ## Starter config
 
 ```json
