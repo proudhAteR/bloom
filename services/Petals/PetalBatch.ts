@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import type { Petal } from "../../models/BloomConfig";
 import type { FileContent } from "../../models/Contents/FileContent";
 import type { JsonValue } from "../../models/Contents/JsonContent";
-import { fileFromPath, petalBackupPath, resolveFilePath } from "../../utils/file";
+import { checkPetalBackupPath, fileFromPath, petalBackupPath, resolveFilePath } from "../../utils/file";
 import { GhosttyEditor } from "../Editors/GhosttyEditor";
 import { JsonEditor } from "../Editors/JsonEditor";
 import { ShellEditor } from "../Editors/ShellEditor";
@@ -74,6 +74,7 @@ export class PetalBatch {
 
         this.staged.push({ petal, content });
         for (const { to, value } of mappings) content.set(to, value);
+        await checkPetalBackupPath(petal, content.format);
         await content.apply(content.tmp);
         this.latestByPath.set(path, content.tmp);
     }
@@ -89,7 +90,8 @@ export class PetalBatch {
      */
     public async commit(): Promise<void> {
         for (const { petal, content } of this.staged) {
-            const backup = content.tmp + ".backup";
+            // Reuse the UUID without making the temporary filename any longer.
+            const backup = content.tmp.replace(/\.tmp$/, ".bak");
             await writeFile(backup, new Uint8Array(content.snapshot), { flag: "wx", mode: 0o600 });
             try {
                 await rename(backup, petalBackupPath(petal, content.format));

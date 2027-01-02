@@ -46,6 +46,20 @@ export function petalBackupPath({ name, path }: Petal, format: PetalFormat): str
     return join(petalTempPath(name), `previous${suffix}`);
 }
 
+/**
+ * Ask the backup filesystem about the generated name before any destination
+ * changes. A long extension can fit on the source but not after "previous".
+ */
+export async function checkPetalBackupPath(petal: Petal, format: PetalFormat): Promise<void> {
+    try {
+        const entry = await lstat(petalBackupPath(petal, format));
+        if (entry.isDirectory()) throw new Error("Backup path is a directory");
+    } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
+        throw new Error(`Cannot check backup for petal '${petal.name}': ${error}`);
+    }
+}
+
 
 /**
  * Expands a leading standalone home-directory marker in a path.

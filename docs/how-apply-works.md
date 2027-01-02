@@ -37,6 +37,7 @@ Before a petal's destination is overwritten, its previous bytes are saved to a b
 On Linux that is usually `/tmp/bloom-<uid>/<petal-name>/previous.<extension>`. On macOS it is under `$TMPDIR/bloom-<uid>/...`. Bloom keeps the extension from the configured path. For example, `theme.sh` becomes `previous.sh` and `settings.jsonc` becomes `previous.jsonc`. An extensionless file uses the editor format. A file named `theme` with `"format": "shell"` gets the backup name `previous.shell`.
 
 - The backup folder is derived from the petal's `name`. Bloom trims the name and replaces characters outside `A–Z`, `a–z`, `0–9`, `.`, `_`, and `-` with `-`.
+- If the generated `previous.<extension>` name is too long for the filesystem or already names a directory, Bloom identifies the affected petal during staging. The run stops before any destination, backup, or saved selection changes.
 - Each time Bloom commits a petal, it replaces that petal’s backup with the snapshot it used for that edit.
 - Use names that stay unique after cleanup. For example, `my app` and `my-app` share a folder. If their backup extensions also match, the second backup replaces the first.
 - Backups live in the temp directory and may be cleared by your OS. Copy anything you want to keep somewhere else.

@@ -2,7 +2,7 @@ import { JSONC } from "bun";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, readlink, stat, rm, rmdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import baseConfig from "../config/base.json";
 import defaults from "../config/default-seeds.json";
@@ -78,7 +78,8 @@ async function applyInTerminal() {
 
 async function expectNoWorkingCopies() {
     const files = await readdir(join(root, tempName), { recursive: true });
-    expect(files.filter(file => file.endsWith(".tmp") || file.endsWith(".tmp.backup"))).toEqual([]);
+    const working = files.filter(file => file.endsWith(".tmp") || file.endsWith(".bak"));
+    expect(working.filter(file => !["previous.tmp", "previous.bak"].includes(basename(file)))).toEqual([]);
 }
 
 /**
@@ -444,6 +445,8 @@ describe("Bloom CLI", () => {
         ["settings.jsonc", "json", "previous.jsonc", '{ // keep\r\n  "theme": "old"\r\n}'],
         ["starship.toml", "toml", "previous.toml", 'theme = "old" # keep\n'],
         ["ghostty.conf", "ghostty", "previous.conf", "theme = old\n"],
+        ["config.bak", "ghostty", "previous.bak", "theme = old\n"],
+        ["config.tmp", "ghostty", "previous.tmp", "theme = old\n"],
         ["config", "ghostty", "previous.ghostty", "theme = old\n"],
     ])("backs up %s byte for byte using its extension or format", async (file, format, backup, original) => {
         const path = join(cwd, file);
@@ -458,6 +461,73 @@ describe("Bloom CLI", () => {
         const folder = join(root, tempName, "app");
         expect(await readdir(folder)).toEqual([backup]);
         expect(await Bun.file(join(folder, backup)).text()).toBe(original);
+        await expectNoWorkingCopies();
+    });
+
+    test.each(["overlong", "directory"])("an unusable backup path on a later petal leaves all files untouched (%s)", async (kind) => {
+        const first = join(cwd, "first.conf");
+        // The destination fits in 255 bytes, but previous.<extension> needs 257.
+        const second = join(cwd, kind === "directory" ? "b.conf" : "b." + "x".repeat(248));
+        if (kind === "directory") {
+            await mkdir(join(root, tempName, "second", "previous.conf"), { recursive: true, mode: 0o700 });
+        }
+        const backup = join(root, tempName, "first", "previous.conf");
+        await Bun.write(configPath, JSON.stringify({
+            font: { face: "original" },
+            petals: [
+                { name: "first", path: first, format: "ghostty", mappings: [{ from: "font.face", to: "family" }] },
+                { name: "second", path: second, format: "ghostty", mappings: [{ from: "font.face", to: "family" }] },
+            ],
+        }));
+        await Bun.write(first, "family = one\n");
+        await Bun.write(second, "family = two\n");
+        await mkdir(dirname(backup), { recursive: true, mode: 0o700 });
+        await Bun.write(backup, "previous");
+        const before = await captureFiles([configPath, first, second, backup]);
+
+        const result = await runCli(["apply", "-f", "new"]);
+        expect(result.exitCode).toBe(1);
+        await expectUnchangedFiles(before);
+        await expectNoWorkingCopies();
+        expect(result.stderr).toContain("second");
+        expect(result.stderr).toContain("backup");
+    });
+
+    test.each([207, 208, 214])("a %i-character petal name fits both working files", async (length) => {
+        // With a 36-character UUID, appending ".backup" to the working
+        // filename would exceed 255 bytes for names longer than 207.
+        const name = "a".repeat(length);
+        const path = join(cwd, "b.conf");
+        const original = "theme = old\n";
+        await Bun.write(path, original);
+        await Bun.write(configPath, JSON.stringify({
+            theme: "new",
+            petals: [{ name, path, format: "ghostty", mappings: [{ from: "theme", to: "theme" }] }],
+        }));
+
+        const result = await runCli(["apply"]);
+        expect(result.exitCode).toBe(0);
+        const folder = join(root, tempName, name);
+        expect(await readdir(folder)).toEqual(["previous.conf"]);
+        expect(await Bun.file(join(folder, "previous.conf")).text()).toBe(original);
+        expect(await Bun.file(path).text()).toContain("new");
+    });
+
+    test("a backup name at the 255-byte limit keeps the full extension", async () => {
+        const extension = "x".repeat(246);
+        const path = join(cwd, "b." + extension);
+        await Bun.write(path, "theme = old\n");
+        await Bun.write(configPath, JSON.stringify({
+            theme: "new",
+            petals: [{ name: "app", path, format: "ghostty", mappings: [{ from: "theme", to: "theme" }] }],
+        }));
+
+        const result = await runCli(["apply"]);
+        expect(result.exitCode).toBe(0);
+        const backup = join(root, tempName, "app", "previous." + extension);
+        expect(await Bun.file(backup).text()).toBe("theme = old\n");
+        expect(await Bun.file(path).text()).toContain("new");
+        await expectNoWorkingCopies();
     });
 
     test.each(["-f", "--font", "-t", "--theme", "-v", "--variant"])("rejects apply %s without a value before writing any files", async (flag) => {
